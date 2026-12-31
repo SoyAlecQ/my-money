@@ -1,8 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import {
   AlarmClock,
-  ArrowDown,
-  ArrowUp,
   CalendarClock,
   CheckCircle2,
   Circle,
@@ -34,7 +32,7 @@ export const COLOR_CATEGORIA: Record<Categoria, string> = {
 };
 
 export function Cascada() {
-  const { mes, movimientos, kpis, toggleEstado, removeMovimiento, moveMovimiento, reorderMovimientos } = useData();
+  const { mes, movimientos, kpis, toggleEstado, removeMovimiento, reorderMovimientos } = useData();
   const { confirm, toast } = useUI();
   const [filtro, setFiltro] = useState<Filtro>('Todos');
   const [editar, setEditar] = useState<Movimiento | 'nuevo' | null>(null);
@@ -214,7 +212,7 @@ export function Cascada() {
           </div>
 
           {/* Encabezado escritorio: más grande y centrado */}
-          <div className="hidden grid-cols-[4rem_1fr_9.5rem_11.5rem_8.5rem_7.5rem] items-center gap-3 border-b border-slate-200 bg-slate-50/80 px-4 py-3 text-center text-xs font-bold tracking-wide text-slate-700 uppercase md:grid lg:text-sm dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-200">
+          <div className="hidden grid-cols-[4rem_1fr_9.5rem_11.5rem_8.5rem_5.5rem] items-center gap-3 border-b border-slate-200 bg-slate-50/80 px-4 py-3 text-center text-xs font-bold tracking-wide text-slate-700 uppercase md:grid lg:text-sm dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-200">
             <span>#</span>
             <span>Concepto</span>
             <span>Valor</span>
@@ -232,7 +230,7 @@ export function Cascada() {
                 <li
                   key={m.id}
                   data-row-idx={idx}
-                  className={`grid grid-cols-[3.25rem_1fr_auto] items-center gap-x-3 gap-y-2 px-4 py-3 transition md:grid-cols-[4rem_1fr_9.5rem_11.5rem_8.5rem_7.5rem] ${
+                  className={`grid grid-cols-[3.25rem_1fr_auto] items-center gap-x-3 gap-y-2 px-4 py-3 transition md:grid-cols-[4rem_1fr_9.5rem_11.5rem_8.5rem_5.5rem] ${
                     arrastrando
                       ? 'relative z-10 bg-emerald-500/15 ring-2 ring-emerald-500/60 ring-inset shadow-lg'
                       : pagado
@@ -333,13 +331,7 @@ export function Cascada() {
                     {m.estado}
                   </button>
 
-                  <div className="col-span-3 flex justify-end gap-1 md:col-span-1">
-                    <IconBtn label="Subir" disabled={!puedeArrastrar || idx === 0} onClick={() => void moveMovimiento(m.id, -1)}>
-                      <ArrowUp className="size-4" />
-                    </IconBtn>
-                    <IconBtn label="Bajar" disabled={!puedeArrastrar || idx === filas.length - 1} onClick={() => void moveMovimiento(m.id, 1)}>
-                      <ArrowDown className="size-4" />
-                    </IconBtn>
+                  <div className="col-span-3 flex justify-end gap-1 md:col-span-1 md:justify-center">
                     <IconBtn label="Editar" onClick={() => setEditar(m)}>
                       <Pencil className="size-4" />
                     </IconBtn>
