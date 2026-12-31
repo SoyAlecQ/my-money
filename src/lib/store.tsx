@@ -43,6 +43,7 @@ interface Store {
   toggleEstado: (m: Movimiento) => Promise<void>;
   removeMovimiento: (id: string) => Promise<void>;
   moveMovimiento: (id: string, dir: -1 | 1) => Promise<void>;
+  reorderMovimientos: (fromIdx: number, toIdx: number) => Promise<void>;
   addGasto: (g: NewGasto) => Promise<boolean>;
   editGasto: (anterior: GastoDiario, g: NewGasto) => Promise<boolean>;
   removeGasto: (g: GastoDiario) => Promise<void>;
@@ -234,20 +235,26 @@ export function DataProvider({ userId, children }: { userId: string; children: R
     if (!ok) setMovimientos(prev);
   };
 
-  const moveMovimiento = async (id: string, dir: -1 | 1) => {
+  const reorderMovimientos = async (fromIdx: number, toIdx: number) => {
     const lista = [...movimientos].sort((a, b) => a.orden - b.orden);
-    const i = lista.findIndex((x) => x.id === id);
-    const j = i + dir;
-    if (i < 0 || j < 0 || j >= lista.length) return;
-    // Renumeramos todo para mantener un orden limpio 1..n
+    if (fromIdx < 0 || toIdx < 0 || fromIdx >= lista.length || toIdx >= lista.length || fromIdx === toIdx) return;
     const nueva = [...lista];
-    [nueva[i], nueva[j]] = [nueva[j], nueva[i]];
+    const [item] = nueva.splice(fromIdx, 1);
+    nueva.splice(toIdx, 0, item);
+    // Renumeramos todo para mantener un orden limpio 1..n
     const renum = nueva.map((x, k) => ({ ...x, orden: k + 1 }));
     const cambios = renum.filter((x) => lista.find((y) => y.id === x.id)?.orden !== x.orden);
+    if (!cambios.length) return;
     const prev = movimientos;
     setMovimientos(renum);
     const ok = await track(() => Promise.all(cambios.map((c) => api.updateMovimiento(c.id, { orden: c.orden }))).then(() => true));
     if (!ok) setMovimientos(prev);
+  };
+
+  const moveMovimiento = async (id: string, dir: -1 | 1) => {
+    const lista = [...movimientos].sort((a, b) => a.orden - b.orden);
+    const i = lista.findIndex((x) => x.id === id);
+    await reorderMovimientos(i, i + dir);
   };
 
   // ---------------------------------------------------------------- Gastos
@@ -403,6 +410,7 @@ export function DataProvider({ userId, children }: { userId: string; children: R
     toggleEstado,
     removeMovimiento,
     moveMovimiento,
+    reorderMovimientos,
     addGasto,
     editGasto,
     removeGasto,

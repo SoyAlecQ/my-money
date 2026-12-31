@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
   CheckCircle2,
   Circle,
+  GripVertical,
   Layers,
   Pencil,
   Plus,
@@ -29,21 +30,37 @@ export const COLOR_CATEGORIA: Record<Categoria, string> = {
 };
 
 export function Cascada() {
-  const { movimientos, kpis, toggleEstado, removeMovimiento, moveMovimiento } = useData();
+  const { movimientos, kpis, toggleEstado, removeMovimiento, moveMovimiento, reorderMovimientos } = useData();
   const { confirm } = useUI();
   const [filtro, setFiltro] = useState<Filtro>('Todos');
   const [editar, setEditar] = useState<Movimiento | 'nuevo' | null>(null);
 
+  // Estado de arrastre (funciona con mouse en PC y touch en celular vía Pointer Events).
+  const listRef = useRef<HTMLUListElement>(null);
+  const [drag, setDrag] = useState<{ id: string; startIdx: number; overIdx: number } | null>(null);
+  const dragRef = useRef<{ id: string; startIdx: number; overIdx: number } | null>(null);
+  dragRef.current = drag;
+
+  const ordenBase = useMemo(() => [...movimientos].sort((a, b) => a.orden - b.orden), [movimientos]);
+
+  // Lista con vista previa en vivo mientras se arrastra una fila.
+  const listaActiva = useMemo(() => {
+    if (!drag || drag.startIdx === drag.overIdx) return ordenBase;
+    const copia = [...ordenBase];
+    const [item] = copia.splice(drag.startIdx, 1);
+    if (!item) return ordenBase;
+    copia.splice(drag.overIdx, 0, item);
+    return copia;
+  }, [ordenBase, drag]);
+
   // Saldo en cascada calculado sobre la lista completa (independiente del filtro).
   const filas = useMemo(() => {
     let saldo = kpis.totalIngresos;
-    return [...movimientos]
-      .sort((a, b) => a.orden - b.orden)
-      .map((m, idx) => {
-        saldo -= m.valor;
-        return { m, saldo, idx };
-      });
-  }, [movimientos, kpis.totalIngresos]);
+    return listaActiva.map((m, idx) => {
+      saldo -= m.valor;
+      return { m, saldo, idx };
+    });
+  }, [listaActiva, kpis.totalIngresos]);
 
   const visibles = filas.filter(({ m }) =>
     filtro === 'Todos' ? true : filtro === 'Pendientes' ? m.estado === 'Pendiente' : m.estado === 'Pagado',
@@ -52,6 +69,56 @@ export function Cascada() {
     Todos: movimientos.length,
     Pendientes: movimientos.filter((m) => m.estado === 'Pendiente').length,
     Pagados: movimientos.filter((m) => m.estado === 'Pagado').length,
+  };
+
+  const puedeArrastrar = filtro === 'Todos' && movimientos.length > 1;
+
+  const onDragStart = (e: React.PointerEvent<HTMLButtonElement>, id: string, idx: number) => {
+    if (!puedeArrastrar) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const next = { id, startIdx: idx, overIdx: idx };
+    dragRef.current = next;
+    setDrag(next);
+  };
+
+  const onDragMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const cur = dragRef.current;
+    if (!cur || !listRef.current) return;
+
+    // Auto-scroll suave si el dedo/cursor se acerca al borde superior o inferior.
+    if (e.clientY < 80) window.scrollBy(0, -14);
+    else if (e.clientY > window.innerHeight - 90) window.scrollBy(0, 14);
+
+    const items = Array.from(listRef.current.querySelectorAll<HTMLLIElement>('[data-row-idx]'));
+    if (!items.length) return;
+    let target = cur.overIdx;
+    for (let i = 0; i < items.length; i++) {
+      const rect = items[i].getBoundingClientRect();
+      if (e.clientY < rect.top + rect.height / 2) {
+        target = i;
+        break;
+      }
+      target = i;
+    }
+    if (target !== cur.overIdx) {
+      const next = { ...cur, overIdx: target };
+      dragRef.current = next;
+      setDrag(next);
+    }
+  };
+
+  const onDragEnd = async (e: React.PointerEvent<HTMLButtonElement>, cancelado = false) => {
+    const cur = dragRef.current;
+    if (!cur) return;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    dragRef.current = null;
+    setDrag(null);
+    if (!cancelado && cur.startIdx !== cur.overIdx) {
+      await reorderMovimientos(cur.startIdx, cur.overIdx);
+    }
   };
 
   const borrar = async (m: Movimiento) => {
@@ -110,29 +177,50 @@ export function Cascada() {
             <span className="num font-bold text-sky-600 dark:text-sky-400">{formatCOP(kpis.totalIngresos)}</span>
           </div>
 
-          {/* Encabezado escritorio */}
-          <div className="hidden grid-cols-[2.5rem_1fr_8rem_9rem_8.5rem_7.5rem] gap-3 border-b border-slate-200 px-4 py-2 text-[11px] font-semibold tracking-wide text-slate-500 uppercase md:grid dark:border-white/5 dark:text-slate-400">
+          {/* Encabezado escritorio: más grande y centrado */}
+          <div className="hidden grid-cols-[4rem_1fr_8rem_11.5rem_8.5rem_7.5rem] items-center gap-3 border-b border-slate-200 bg-slate-50/80 px-4 py-3 text-center text-xs font-bold tracking-wide text-slate-700 uppercase md:grid lg:text-sm dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-200">
             <span>#</span>
             <span>Concepto</span>
-            <span className="text-right">Valor</span>
-            <span className="text-right">Saldo que va quedando</span>
-            <span className="text-center">Estado</span>
-            <span className="text-right">Acciones</span>
+            <span>Valor</span>
+            <span>Saldo que va quedando</span>
+            <span>Estado</span>
+            <span>Acciones</span>
           </div>
 
-          <ul className="divide-y divide-slate-200 dark:divide-white/5">
+          <ul ref={listRef} className="divide-y divide-slate-200 dark:divide-white/5">
             {visibles.map(({ m, saldo, idx }) => {
               const pagado = m.estado === 'Pagado';
+              const arrastrando = drag?.id === m.id;
               return (
                 <li
                   key={m.id}
-                  className={`grid grid-cols-[2rem_1fr_auto] items-center gap-x-3 gap-y-2 px-4 py-3 transition md:grid-cols-[2.5rem_1fr_8rem_9rem_8.5rem_7.5rem] ${
-                    pagado ? 'bg-emerald-500/[0.04]' : ''
+                  data-row-idx={idx}
+                  className={`grid grid-cols-[3.25rem_1fr_auto] items-center gap-x-3 gap-y-2 px-4 py-3 transition md:grid-cols-[4rem_1fr_8rem_11.5rem_8.5rem_7.5rem] ${
+                    arrastrando
+                      ? 'relative z-10 bg-emerald-500/15 ring-2 ring-emerald-500/60 ring-inset shadow-lg'
+                      : pagado
+                        ? 'bg-emerald-500/[0.04]'
+                        : ''
                   }`}
                 >
-                  <span className="num row-span-2 self-start pt-0.5 text-sm font-bold text-slate-400 md:row-span-1 md:self-center md:pt-0">
-                    {m.orden}
-                  </span>
+                  <button
+                    type="button"
+                    disabled={!puedeArrastrar}
+                    onPointerDown={(e) => onDragStart(e, m.id, idx)}
+                    onPointerMove={onDragMove}
+                    onPointerUp={(e) => void onDragEnd(e, false)}
+                    onPointerCancel={(e) => void onDragEnd(e, true)}
+                    title={puedeArrastrar ? 'Mantén presionado y arrastra para mover' : 'Cambia al filtro Todos para reordenar'}
+                    aria-label={`Mover ${m.concepto} (posición ${idx + 1})`}
+                    className={`num row-span-2 -ml-1 flex min-h-11 touch-none select-none items-center justify-center gap-1 rounded-xl px-1 text-sm font-bold transition md:row-span-1 ${
+                      puedeArrastrar
+                        ? 'cursor-grab text-slate-500 hover:bg-slate-100 hover:text-emerald-600 active:cursor-grabbing dark:text-slate-400 dark:hover:bg-white/5 dark:hover:text-emerald-400'
+                        : 'cursor-default text-slate-400 opacity-60'
+                    }`}
+                  >
+                    <GripVertical className="size-4 shrink-0 opacity-70" />
+                    <span>{idx + 1}</span>
+                  </button>
 
                   <div className="min-w-0">
                     <p className={`truncate font-semibold ${pagado ? 'text-slate-400 line-through decoration-1' : ''}`}>
@@ -179,10 +267,10 @@ export function Cascada() {
                   </button>
 
                   <div className="col-span-3 flex justify-end gap-1 md:col-span-1">
-                    <IconBtn label="Subir" disabled={idx === 0} onClick={() => void moveMovimiento(m.id, -1)}>
+                    <IconBtn label="Subir" disabled={!puedeArrastrar || idx === 0} onClick={() => void moveMovimiento(m.id, -1)}>
                       <ArrowUp className="size-4" />
                     </IconBtn>
-                    <IconBtn label="Bajar" disabled={idx === filas.length - 1} onClick={() => void moveMovimiento(m.id, 1)}>
+                    <IconBtn label="Bajar" disabled={!puedeArrastrar || idx === filas.length - 1} onClick={() => void moveMovimiento(m.id, 1)}>
                       <ArrowDown className="size-4" />
                     </IconBtn>
                     <IconBtn label="Editar" onClick={() => setEditar(m)}>
