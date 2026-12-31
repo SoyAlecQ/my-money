@@ -85,9 +85,13 @@ create table if not exists public.deudas_tarjetas (
   cuotas_restantes      int not null default 1 check (cuotas_restantes >= 0),
   dia_corte             int check (dia_corte between 1 and 31),
   dia_pago              int check (dia_pago between 1 and 31),
+  fecha_saldado         date,
   notas                 text default '',
   created_at            timestamptz default now()
 );
+
+alter table public.deudas_tarjetas
+  add column if not exists fecha_saldado date;
 
 -- ---------------------------------------------------------------------
 -- 5. ABONOS A DEUDAS (historial de cuotas y abonos extraordinarios)

@@ -129,26 +129,96 @@ export async function deleteDeuda(id: string): Promise<void> {
   check(await db().from('deudas_tarjetas').delete().eq('id', id));
 }
 
+export function esCreditoSaldado(d: DeudaTarjeta): boolean {
+  return d.tipo === 'Crédito' && (d.saldo_actual <= 0 || Boolean(d.fecha_saldado));
+}
+
+function normalizarTxt(s: string): string {
+  return s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+/** Detecta si un movimiento de categoría Crédito corresponde a un crédito ya saldado. */
+export function movimientoEsDeCreditoSaldado(m: Movimiento, deudas: DeudaTarjeta[]): DeudaTarjeta | null {
+  if (m.categoria !== 'Crédito') return null;
+  const saldados = deudas.filter(esCreditoSaldado);
+  if (!saldados.length) return null;
+  const txt = normalizarTxt(m.concepto);
+
+  if (txt.includes('xiaomi') || txt.includes('celular')) {
+    const d = saldados.find((x) => /xiaomi|celular/.test(normalizarTxt(x.nombre)));
+    if (d) return d;
+  }
+  if (txt.includes('amigo') || txt.includes('6m') || txt.includes('prestamo')) {
+    const d = saldados.find((x) => /amigo|6m|prestamo/.test(normalizarTxt(x.nombre)));
+    if (d) return d;
+  }
+
+  const palabras = txt
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 4 && !['cuota', 'pago', 'credito', 'mensual', 'meses'].includes(w));
+  if (!palabras.length) return null;
+  return saldados.find((d) => palabras.some((w) => normalizarTxt(d.nombre).includes(w))) ?? null;
+}
+
 /** Inserta el abono y descuenta del saldo (y de las cuotas si es cuota ordinaria). */
 export async function registrarAbono(
   deuda: DeudaTarjeta,
   abono: NewAbono,
 ): Promise<{ abono: AbonoDeuda; deuda: DeudaTarjeta }> {
   const nuevo = check(await db().from('abonos_deudas').insert(abono).select().single()) as AbonoDeuda;
-  const patch: Partial<DeudaTarjeta> = {
-    saldo_actual: Math.max(0, deuda.saldo_actual - abono.monto),
-  };
+  const nuevoSaldo = Math.max(0, deuda.saldo_actual - abono.monto);
+  const patch: Partial<DeudaTarjeta> = { saldo_actual: nuevoSaldo };
   if (abono.tipo_abono === 'Cuota ordinaria') patch.cuotas_restantes = Math.max(0, deuda.cuotas_restantes - 1);
+  if (deuda.tipo === 'Crédito' && nuevoSaldo === 0) {
+    patch.cuotas_restantes = 0;
+    patch.fecha_saldado = abono.fecha;
+  }
   const actualizada = await updateDeuda(deuda.id, patch);
   return { abono: nuevo, deuda: actualizada };
+}
+
+/** Marca un crédito como pagado totalmente con fecha, registrando opcionalmente el abono final por el saldo restante. */
+export async function saldarDeuda(
+  deuda: DeudaTarjeta,
+  fecha: string,
+  registrarAbonoFinal: boolean,
+  notas = '',
+): Promise<{ abono: AbonoDeuda | null; deuda: DeudaTarjeta }> {
+  let abono: AbonoDeuda | null = null;
+  if (registrarAbonoFinal && deuda.saldo_actual > 0) {
+    abono = check(
+      await db()
+        .from('abonos_deudas')
+        .insert({
+          deuda_id: deuda.id,
+          fecha,
+          monto: deuda.saldo_actual,
+          tipo_abono: 'Abono extraordinario a capital',
+          notas: notas.trim() || 'Pago total de la deuda',
+        })
+        .select()
+        .single(),
+    ) as AbonoDeuda;
+  }
+  const actualizada = await updateDeuda(deuda.id, {
+    saldo_actual: 0,
+    cuotas_restantes: 0,
+    fecha_saldado: fecha,
+  });
+  return { abono, deuda: actualizada };
 }
 
 /** Elimina un abono y revierte su efecto sobre la deuda. */
 export async function eliminarAbono(deuda: DeudaTarjeta | undefined, abono: AbonoDeuda): Promise<DeudaTarjeta | null> {
   check(await db().from('abonos_deudas').delete().eq('id', abono.id));
   if (!deuda) return null;
-  const patch: Partial<DeudaTarjeta> = { saldo_actual: deuda.saldo_actual + abono.monto };
+  const nuevoSaldo = deuda.saldo_actual + abono.monto;
+  const patch: Partial<DeudaTarjeta> = { saldo_actual: nuevoSaldo };
   if (abono.tipo_abono === 'Cuota ordinaria') patch.cuotas_restantes = deuda.cuotas_restantes + 1;
+  if (nuevoSaldo > 0 && deuda.fecha_saldado) patch.fecha_saldado = null;
   return updateDeuda(deuda.id, patch);
 }
 
@@ -213,6 +283,7 @@ export async function deleteGasto(g: GastoDiario, deudas: DeudaTarjeta[]): Promi
 export interface ResultadoClon {
   movimientos: number;
   tarjetas: number;
+  omitidosSaldados: number;
 }
 
 export async function existeMes(mes: string): Promise<boolean> {
@@ -226,7 +297,8 @@ export async function existeMes(mes: string): Promise<boolean> {
 }
 
 /**
- * Copia el ingreso base (extra = 0) y SOLO los movimientos recurrentes (en 'Pendiente').
+ * Copia el ingreso base (extra = 0) y SOLO los movimientos recurrentes (en 'Pendiente'),
+ * omitiendo automáticamente créditos ya saldados totalmente.
  * Opcional: convierte los consumos con Tarjeta NU / Guama del mes origen en pagos de 1 cuota.
  */
 export async function clonarMes(
@@ -243,7 +315,10 @@ export async function clonarMes(
       .upsert({ mes: destino, base: ingreso?.base ?? 0, extra: 0 }, { onConflict: 'user_id,mes' }),
   );
 
-  const recurrentes = movimientos.filter((m) => m.recurrente);
+  const todosRecurrentes = movimientos.filter((m) => m.recurrente);
+  const recurrentes = todosRecurrentes.filter((m) => !movimientoEsDeCreditoSaldado(m, deudas));
+  const omitidosSaldados = todosRecurrentes.length - recurrentes.length;
+
   const nuevos: NewMovimiento[] = recurrentes.map((m, i) => ({
     mes: destino,
     orden: i + 1,
@@ -282,7 +357,7 @@ export async function clonarMes(
   }
 
   if (nuevos.length) check(await db().from('movimientos').insert(nuevos));
-  return { movimientos: recurrentes.length, tarjetas };
+  return { movimientos: recurrentes.length, tarjetas, omitidosSaldados };
 }
 
 // ---------------------------------------------------------------- Comparativo mensual

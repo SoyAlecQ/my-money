@@ -3,9 +3,11 @@ import {
   AlarmClock,
   Calculator,
   CalendarClock,
+  CheckCircle2,
   ChevronDown,
   CreditCard,
   HandCoins,
+  History,
   Landmark,
   Pencil,
   Plus,
@@ -13,6 +15,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useData } from '../lib/store';
+import { esCreditoSaldado } from '../lib/api';
 import { diffDias, formatCOP, formatFecha, formatMiles, pct, proximaFechaDia, todayBogota } from '../lib/format';
 import { TIPOS_ABONO, type DeudaTarjeta, type TipoAbono, type TipoDeuda } from '../lib/types';
 import { EmptyState, Field, Modal, MoneyInput, ProgressBar, SectionTitle, Spinner, useUI } from '../components/ui';
@@ -21,8 +24,13 @@ export function Deudas() {
   const { deudas } = useData();
   const [form, setForm] = useState<DeudaTarjeta | 'nueva' | null>(null);
   const [pagar, setPagar] = useState<DeudaTarjeta | null>(null);
+  const [saldar, setSaldar] = useState<DeudaTarjeta | null>(null);
+  const [verHistorico, setVerHistorico] = useState(true);
 
-  const creditos = deudas.filter((d) => d.tipo === 'Crédito');
+  const creditosActivos = deudas.filter((d) => d.tipo === 'Crédito' && !esCreditoSaldado(d));
+  const creditosSaldados = deudas
+    .filter(esCreditoSaldado)
+    .sort((a, b) => (b.fecha_saldado ?? '').localeCompare(a.fecha_saldado ?? ''));
   const tarjetas = deudas.filter((d) => d.tipo === 'Tarjeta');
   const totalDeuda = deudas.reduce((s, d) => s + d.saldo_actual, 0);
   const totalCuotas = deudas.filter((d) => d.saldo_actual > 0).reduce((s, d) => s + Math.min(d.cuota_mensual, d.saldo_actual), 0);
@@ -51,12 +59,12 @@ export function Deudas() {
         />
       )}
 
-      {creditos.length > 0 && (
+      {creditosActivos.length > 0 && (
         <section>
-          <SectionTitle>Créditos</SectionTitle>
+          <SectionTitle>Créditos activos</SectionTitle>
           <div className="grid gap-3 md:grid-cols-2">
-            {creditos.map((d) => (
-              <DeudaCard key={d.id} d={d} onPagar={() => setPagar(d)} onEditar={() => setForm(d)} />
+            {creditosActivos.map((d) => (
+              <DeudaCard key={d.id} d={d} onPagar={() => setPagar(d)} onSaldar={() => setSaldar(d)} onEditar={() => setForm(d)} />
             ))}
           </div>
         </section>
@@ -73,10 +81,38 @@ export function Deudas() {
         </section>
       )}
 
-      {creditos.length > 0 && <Simulador />}
+      {creditosActivos.length > 0 && <Simulador />}
+
+      {creditosSaldados.length > 0 && (
+        <section>
+          <SectionTitle
+            right={
+              <button
+                type="button"
+                onClick={() => setVerHistorico((v) => !v)}
+                className="btn-ghost min-h-8 px-3 py-1 text-xs"
+              >
+                {verHistorico ? 'Ocultar' : 'Mostrar'} ({creditosSaldados.length})
+              </button>
+            }
+          >
+            <span className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400">
+              <History className="size-4" /> Histórico de deudas pagadas
+            </span>
+          </SectionTitle>
+          {verHistorico && (
+            <div className="grid gap-3 md:grid-cols-2">
+              {creditosSaldados.map((d) => (
+                <DeudaCard key={d.id} d={d} onPagar={() => setPagar(d)} onEditar={() => setForm(d)} />
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       {form && <DeudaForm deuda={form === 'nueva' ? null : form} onClose={() => setForm(null)} />}
       {pagar && <PagoForm deuda={pagar} onClose={() => setPagar(null)} />}
+      {saldar && <SaldarModal deuda={saldar} onClose={() => setSaldar(null)} />}
     </div>
   );
 }
@@ -103,7 +139,17 @@ function FechaChip({ label, dia, icon, alertar }: { label: string; dia: number; 
   );
 }
 
-function DeudaCard({ d, onPagar, onEditar }: { d: DeudaTarjeta; onPagar: () => void; onEditar: () => void }) {
+function DeudaCard({
+  d,
+  onPagar,
+  onSaldar,
+  onEditar,
+}: {
+  d: DeudaTarjeta;
+  onPagar: () => void;
+  onSaldar?: () => void;
+  onEditar: () => void;
+}) {
   const { abonos, removeDeuda, removeAbono } = useData();
   const { confirm } = useUI();
   const [historial, setHistorial] = useState(false);
@@ -128,11 +174,17 @@ function DeudaCard({ d, onPagar, onEditar }: { d: DeudaTarjeta; onPagar: () => v
   };
 
   return (
-    <div className={`card p-4 ${alertaPago ? 'border-rose-500/50' : ''}`}>
+    <div className={`card p-4 ${alertaPago ? 'border-rose-500/50' : saldada && !esTarjeta ? 'border-emerald-500/35 bg-emerald-500/[0.03]' : ''}`}>
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="flex items-center gap-2 font-bold">
-            {esTarjeta ? <CreditCard className="size-4 shrink-0 text-sky-500" /> : <Landmark className="size-4 shrink-0 text-violet-400" />}
+            {esTarjeta ? (
+              <CreditCard className="size-4 shrink-0 text-sky-500" />
+            ) : saldada ? (
+              <CheckCircle2 className="size-4 shrink-0 text-emerald-500" />
+            ) : (
+              <Landmark className="size-4 shrink-0 text-violet-400" />
+            )}
             <span className="truncate">{d.nombre}</span>
           </p>
           {d.notas && <p className="mt-0.5 line-clamp-2 text-xs text-slate-500 dark:text-slate-400">{d.notas}</p>}
@@ -154,18 +206,29 @@ function DeudaCard({ d, onPagar, onEditar }: { d: DeudaTarjeta; onPagar: () => v
         </p>
       )}
 
+      {saldada && !esTarjeta && (
+        <p className="mt-2 flex items-center gap-1.5 rounded-lg bg-emerald-500/15 px-2.5 py-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+          <CheckCircle2 className="size-3.5" />
+          Pagada totalmente{d.fecha_saldado ? ` el ${formatFecha(d.fecha_saldado)}` : ''}
+        </p>
+      )}
+
       <div className="mt-3 flex items-end justify-between gap-2">
         <div>
           <p className="text-[11px] text-slate-500 uppercase dark:text-slate-400">{esTarjeta ? 'Saldo por pagar' : 'Saldo actual'}</p>
-          <p className={`num text-2xl font-extrabold ${saldada ? 'text-emerald-500' : ''}`}>{saldada ? '¡Saldada!' : formatCOP(d.saldo_actual)}</p>
+          <p className={`num text-2xl font-extrabold ${saldada ? 'text-emerald-500' : ''}`}>
+            {saldada ? (esTarjeta ? '$0 · Al día' : '¡Saldada!') : formatCOP(d.saldo_actual)}
+          </p>
         </div>
         <div className="num text-right text-xs text-slate-500 dark:text-slate-400">
           <p>
             {esTarjeta ? 'Cupo' : 'Inicial'} {formatCOP(d.monto_inicial_o_cupo)}
           </p>
-          <p>
-            Cuota {formatCOP(d.cuota_mensual)} · {d.cuotas_restantes} rest.
-          </p>
+          {!saldada && (
+            <p>
+              Cuota {formatCOP(d.cuota_mensual)} · {d.cuotas_restantes} rest.
+            </p>
+          )}
         </div>
       </div>
 
@@ -178,21 +241,38 @@ function DeudaCard({ d, onPagar, onEditar }: { d: DeudaTarjeta; onPagar: () => v
         </p>
       </div>
 
-      {(d.dia_corte || d.dia_pago) && (
+      {!saldada && (d.dia_corte || d.dia_pago) && (
         <div className="mt-3 flex gap-2">
           {d.dia_corte && <FechaChip label="Corte" dia={d.dia_corte} icon={<Scissors className="size-3" />} alertar={false} />}
           {d.dia_pago && <FechaChip label="Pago" dia={d.dia_pago} icon={<CalendarClock className="size-3" />} alertar={d.saldo_actual > 0} />}
         </div>
       )}
 
-      <div className="mt-3 grid grid-cols-[1fr_auto] gap-2">
-        <button className="btn-primary" onClick={onPagar} disabled={saldada}>
-          <HandCoins className="size-4" /> Registrar Pago / Abono a Capital
-        </button>
-        <button className="btn-ghost px-3" onClick={() => setHistorial((h) => !h)} aria-expanded={historial} aria-label="Historial de abonos">
-          <span className="num text-xs">{propios.length}</span>
-          <ChevronDown className={`size-4 transition ${historial ? 'rotate-180' : ''}`} />
-        </button>
+      <div className="mt-3 space-y-2">
+        <div className="grid grid-cols-[1fr_auto] gap-2">
+          {saldada && !esTarjeta ? (
+            <button className="btn-ghost text-xs" onClick={() => setHistorial((h) => !h)}>
+              <History className="size-4" /> {historial ? 'Ocultar historial de pagos' : `Ver historial (${propios.length} pagos)`}
+            </button>
+          ) : (
+            <button className="btn-primary" onClick={onPagar} disabled={saldada}>
+              <HandCoins className="size-4" /> Registrar Pago / Abono a Capital
+            </button>
+          )}
+          <button className="btn-ghost px-3" onClick={() => setHistorial((h) => !h)} aria-expanded={historial} aria-label="Historial de abonos">
+            <span className="num text-xs">{propios.length}</span>
+            <ChevronDown className={`size-4 transition ${historial ? 'rotate-180' : ''}`} />
+          </button>
+        </div>
+        {!esTarjeta && !saldada && onSaldar && (
+          <button
+            type="button"
+            onClick={onSaldar}
+            className="btn-ghost min-h-9 w-full py-1.5 text-xs text-emerald-700 hover:border-emerald-500/50 hover:bg-emerald-500/10 dark:text-emerald-300"
+          >
+            <CheckCircle2 className="size-3.5" /> Marcar como pagada totalmente
+          </button>
+        )}
       </div>
 
       {historial && (
@@ -514,5 +594,75 @@ function Stat({ label, value, sub, tone }: { label: string; value: string; sub?:
       <p className={`num text-lg font-extrabold ${tone ? 'text-emerald-600 dark:text-emerald-400' : ''}`}>{value}</p>
       {sub && <p className="num text-[11px] text-slate-500 dark:text-slate-400">{sub}</p>}
     </div>
+  );
+}
+
+function SaldarModal({ deuda, onClose }: { deuda: DeudaTarjeta; onClose: () => void }) {
+  const { saldarDeuda } = useData();
+  const [fecha, setFecha] = useState(todayBogota());
+  const [registrarAbono, setRegistrarAbono] = useState(true);
+  const [notas, setNotas] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const confirmar = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    const ok = await saldarDeuda(deuda, fecha, registrarAbono, notas);
+    setBusy(false);
+    if (ok) onClose();
+  };
+
+  return (
+    <Modal title="Marcar deuda como pagada" onClose={onClose}>
+      <p className="mb-4 text-sm text-slate-600 dark:text-slate-300">
+        <b>{deuda.nombre}</b> pasará al <b>Histórico de deudas pagadas</b> con saldo $0 y dejará de copiarse automáticamente al clonar los próximos meses.
+      </p>
+      <form onSubmit={confirmar} className="space-y-4">
+        <Field label="Fecha en que se pagó totalmente" htmlFor="fecha-saldado">
+          <input
+            id="fecha-saldado"
+            type="date"
+            className="input"
+            value={fecha}
+            onChange={(e) => setFecha(e.target.value)}
+            required
+          />
+        </Field>
+        {deuda.saldo_actual > 0 && (
+          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 p-3 text-sm dark:border-white/10">
+            <input
+              type="checkbox"
+              className="mt-0.5 size-5 accent-emerald-500"
+              checked={registrarAbono}
+              onChange={(e) => setRegistrarAbono(e.target.checked)}
+            />
+            <span>
+              <span className="block font-semibold">Registrar abono final por {formatCOP(deuda.saldo_actual)}</span>
+              <span className="text-xs text-slate-500 dark:text-slate-400">
+                Guarda el pago de cierre en el historial de abonos de esta deuda.
+              </span>
+            </span>
+          </label>
+        )}
+        <Field label="Notas (opcional)" htmlFor="notas-saldado">
+          <input
+            id="notas-saldado"
+            className="input"
+            value={notas}
+            onChange={(e) => setNotas(e.target.value)}
+            placeholder="Ej. Liquidado con prima / ahorro"
+          />
+        </Field>
+        <div className="grid grid-cols-2 gap-2">
+          <button type="button" className="btn-ghost" onClick={onClose}>
+            Cancelar
+          </button>
+          <button type="submit" className="btn-primary" disabled={busy}>
+            {busy ? <Spinner className="size-4" /> : <CheckCircle2 className="size-4" />}
+            Confirmar pago total
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }

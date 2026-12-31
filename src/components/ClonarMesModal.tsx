@@ -1,21 +1,24 @@
 import { useState } from 'react';
-import { CopyPlus, CreditCard, Repeat } from 'lucide-react';
+import { CheckCircle2, CopyPlus, CreditCard, Repeat } from 'lucide-react';
 import { useData } from '../lib/store';
+import { movimientoEsDeCreditoSaldado } from '../lib/api';
 import { formatCOP, nombreMes, sumarMes } from '../lib/format';
 import { Modal, Spinner } from './ui';
 
 /**
  * Clonar Mes: crea el mes siguiente al activo con el ingreso base (extra = 0)
- * y solo los movimientos recurrentes en 'Pendiente'.
+ * y solo los movimientos recurrentes en 'Pendiente' (omitiendo créditos saldados).
  */
 export function ClonarMesModal({ onClose }: { onClose: () => void }) {
-  const { mes, ingreso, movimientos, gastos, clonar } = useData();
+  const { mes, ingreso, movimientos, gastos, deudas, clonar } = useData();
   const destino = sumarMes(mes, 1);
   const [traer, setTraer] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const recurrentes = movimientos.filter((m) => m.recurrente);
-  const noRecurrentes = movimientos.length - recurrentes.length;
+  const todosRecurrentes = movimientos.filter((m) => m.recurrente);
+  const saldadosOmitidos = todosRecurrentes.filter((m) => Boolean(movimientoEsDeCreditoSaldado(m, deudas)));
+  const recurrentes = todosRecurrentes.filter((m) => !movimientoEsDeCreditoSaldado(m, deudas));
+  const noRecurrentes = movimientos.length - todosRecurrentes.length;
   const nu = gastos.filter((g) => g.medio === 'Tarjeta NU').reduce((s, g) => s + g.valor, 0);
   const guama = gastos.filter((g) => g.medio === 'Tarjeta Guama').reduce((s, g) => s + g.valor, 0);
 
@@ -53,6 +56,15 @@ export function ClonarMesModal({ onClose }: { onClose: () => void }) {
             {recurrentes.length} · {formatCOP(recurrentes.reduce((s, m) => s + m.valor, 0))}
           </span>
         </li>
+        {saldadosOmitidos.length > 0 && (
+          <li className="flex items-start gap-1.5 rounded-xl bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
+            <CheckCircle2 className="mt-0.5 size-3.5 shrink-0" />
+            <span>
+              Se omitirán {saldadosOmitidos.length} crédito(s) ya pagado(s) totalmente:{' '}
+              <b>{saldadosOmitidos.map((m) => m.concepto).join(', ')}</b>.
+            </span>
+          </li>
+        )}
         {noRecurrentes > 0 && (
           <li className="text-xs text-slate-500 dark:text-slate-400">
             {noRecurrentes} compromiso(s) no recurrente(s) no se copiarán.

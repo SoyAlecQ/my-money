@@ -51,6 +51,7 @@ interface Store {
   editDeuda: (id: string, patch: Partial<DeudaTarjeta>) => Promise<boolean>;
   removeDeuda: (id: string) => Promise<void>;
   pagarDeuda: (d: DeudaTarjeta, a: NewAbono) => Promise<boolean>;
+  saldarDeuda: (d: DeudaTarjeta, fecha: string, registrarAbonoFinal: boolean, notas?: string) => Promise<boolean>;
   removeAbono: (a: AbonoDeuda) => Promise<void>;
   seed: () => Promise<void>;
   clonar: (destino: string, traerTarjetas: boolean) => Promise<boolean>;
@@ -326,6 +327,14 @@ export function DataProvider({ userId, children }: { userId: string; children: R
     return true;
   };
 
+  const saldarDeuda = async (d: DeudaTarjeta, fecha: string, registrarAbonoFinal: boolean, notas = '') => {
+    const r = await track(() => api.saldarDeuda(d, fecha, registrarAbonoFinal, notas), '¡Deuda marcada como pagada totalmente!');
+    if (!r) return false;
+    upsertDeudaLocal(r.deuda);
+    if (r.abono) setAbonos((p) => [r.abono!, ...p].sort((x, y) => y.fecha.localeCompare(x.fecha)));
+    return true;
+  };
+
   const removeAbono = async (a: AbonoDeuda) => {
     const d = deudas.find((x) => x.id === a.deuda_id);
     const r = await track(() => api.eliminarAbono(d, a).then((deuda) => ({ deuda })), 'Abono eliminado y saldo restaurado');
@@ -354,7 +363,7 @@ export function DataProvider({ userId, children }: { userId: string; children: R
     const r = await track(() => api.clonarMes(mes, destino, traerTarjetas, deudas));
     if (!r) return false;
     toast(
-      `Mes ${destino} creado: ${r.movimientos} compromisos recurrentes${r.tarjetas ? ` + ${r.tarjetas} pago(s) de tarjeta` : ''}.`,
+      `Mes ${destino} creado: ${r.movimientos} compromisos recurrentes${r.tarjetas ? ` + ${r.tarjetas} pago(s) de tarjeta` : ''}${r.omitidosSaldados ? ` (${r.omitidosSaldados} crédito(s) saldado(s) omitido(s))` : ''}.`,
     );
     registrarMes(destino);
     setMes(destino);
@@ -418,6 +427,7 @@ export function DataProvider({ userId, children }: { userId: string; children: R
     editDeuda,
     removeDeuda,
     pagarDeuda,
+    saldarDeuda,
     removeAbono,
     seed,
     clonar,

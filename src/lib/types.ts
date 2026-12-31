@@ -83,6 +83,7 @@ export interface DeudaTarjeta {
   cuotas_restantes: number;
   dia_corte: number | null;
   dia_pago: number | null;
+  fecha_saldado?: string | null;
   notas: string;
   created_at?: string;
 }
