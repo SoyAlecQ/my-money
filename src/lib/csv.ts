@@ -27,8 +27,10 @@ export function hojasCSV(b: Backup): Record<HojaCSV, string> {
       b.data.ingresos.map((i) => [i.id, i.mes, i.base, i.extra, i.base + i.extra]),
     ),
     Movimientos: filas(
-      ['id', 'mes', 'orden', 'concepto', 'categoria', 'valor', 'valor_total', 'estado', 'recurrente', 'notas'],
-      b.data.movimientos.map((m) => [m.id, m.mes, m.orden, m.concepto, m.categoria, m.valor, m.valor_total ?? '', m.estado, m.recurrente, m.notas]),
+      ['id', 'mes', 'orden', 'concepto', 'categoria', 'valor', 'valor_total', 'dia_limite', 'estado', 'recurrente', 'notas'],
+      b.data.movimientos.map((m) => [
+        m.id, m.mes, m.orden, m.concepto, m.categoria, m.valor, m.valor_total ?? '', m.dia_limite ?? '', m.estado, m.recurrente, m.notas,
+      ]),
     ),
     Gastos_Diarios: filas(
       ['id', 'mes', 'fecha', 'descripcion', 'medio', 'tipo', 'valor', 'valor_total'],

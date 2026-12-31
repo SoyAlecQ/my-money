@@ -1,7 +1,9 @@
 import { useMemo, useRef, useState } from 'react';
 import {
+  AlarmClock,
   ArrowDown,
   ArrowUp,
+  CalendarClock,
   CheckCircle2,
   Circle,
   Copy,
@@ -14,7 +16,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useData } from '../lib/store';
-import { formatCOP, nombreMes } from '../lib/format';
+import { diffDias, fechaISO, formatCOP, nombreMes, todayBogota } from '../lib/format';
 import { CATEGORIAS, type Categoria, type Movimiento } from '../lib/types';
 import { EmptyState, Field, Modal, MoneyInput, useUI } from '../components/ui';
 
@@ -135,8 +137,40 @@ export function Cascada() {
       await removeMovimiento(m.id);
   };
 
+  const hoy = todayBogota();
+  const alertasVencimiento = useMemo(() => {
+    return ordenBase
+      .map((m) => ({ m, info: estadoLimite(mes, m.dia_limite, m.estado === 'Pagado', hoy) }))
+      .filter((x): x is { m: Movimiento; info: InfoLimite } => Boolean(x.info?.urgente));
+  }, [ordenBase, mes, hoy]);
+
   return (
     <div className="space-y-3">
+      {alertasVencimiento.length > 0 && (
+        <div className="card border-amber-500/40 bg-amber-500/10 p-3.5 text-sm">
+          <p className="flex items-center gap-2 font-bold text-amber-800 dark:text-amber-300">
+            <AlarmClock className="size-4 shrink-0" />
+            {alertasVencimiento.length === 1
+              ? '1 compromiso pendiente por vencer o vencido:'
+              : `${alertasVencimiento.length} compromisos pendientes por vencer o vencidos:`}
+          </p>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {alertasVencimiento.map(({ m, info }) => (
+              <span
+                key={m.id}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                  info.nivel === 'vencido' || info.nivel === 'hoy'
+                    ? 'bg-rose-500/20 text-rose-700 dark:text-rose-200'
+                    : 'bg-amber-500/20 text-amber-800 dark:text-amber-200'
+                }`}
+              >
+                {m.concepto} · {info.corto}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex gap-1 rounded-2xl bg-slate-200/70 p-1 dark:bg-white/5" role="tablist">
           {(['Todos', 'Pendientes', 'Pagados'] as Filtro[]).map((f) => (
@@ -193,6 +227,7 @@ export function Cascada() {
             {visibles.map(({ m, saldo, idx }) => {
               const pagado = m.estado === 'Pagado';
               const arrastrando = drag?.id === m.id;
+              const lim = estadoLimite(mes, m.dia_limite, pagado, hoy);
               return (
                 <li
                   key={m.id}
@@ -202,7 +237,11 @@ export function Cascada() {
                       ? 'relative z-10 bg-emerald-500/15 ring-2 ring-emerald-500/60 ring-inset shadow-lg'
                       : pagado
                         ? 'bg-emerald-500/[0.04]'
-                        : ''
+                        : lim?.nivel === 'vencido' || lim?.nivel === 'hoy'
+                          ? 'bg-rose-500/[0.06]'
+                          : lim?.nivel === 'pronto'
+                            ? 'bg-amber-500/[0.05]'
+                            : ''
                   }`}
                 >
                   <button
@@ -233,6 +272,20 @@ export function Cascada() {
                         <span className="size-2 rounded-full" style={{ background: COLOR_CATEGORIA[m.categoria] ?? '#94a3b8' }} />
                         {m.categoria}
                       </span>
+                      {lim && (
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                            lim.nivel === 'vencido' || lim.nivel === 'hoy'
+                              ? 'bg-rose-500/20 text-rose-700 dark:text-rose-300'
+                              : lim.nivel === 'pronto'
+                                ? 'bg-amber-500/20 text-amber-800 dark:text-amber-300'
+                                : 'bg-slate-200/70 text-slate-600 dark:bg-white/10 dark:text-slate-300'
+                          }`}
+                        >
+                          {lim.urgente ? <AlarmClock className="size-3" /> : <CalendarClock className="size-3" />}
+                          {lim.texto}
+                        </span>
+                      )}
                       {m.valor_total != null && m.valor_total > m.valor && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300">
                           <Users className="size-3" /> Compartido
@@ -427,6 +480,59 @@ function IconBtn({
   );
 }
 
+interface InfoLimite {
+  nivel: 'vencido' | 'hoy' | 'pronto' | 'futuro' | 'ok';
+  texto: string;
+  corto: string;
+  urgente: boolean;
+}
+
+function estadoLimite(
+  mes: string,
+  diaLimite: number | null | undefined,
+  pagado: boolean,
+  hoy: string,
+): InfoLimite | null {
+  if (!diaLimite || !mes) return null;
+  if (pagado) {
+    return { nivel: 'ok', texto: `Día ${diaLimite}`, corto: `día ${diaLimite}`, urgente: false };
+  }
+  const [y, m] = mes.split('-').map(Number);
+  if (!y || !m) return null;
+  const fecha = fechaISO(y, m, diaLimite);
+  const dias = diffDias(hoy, fecha);
+  if (dias < 0) {
+    return {
+      nivel: 'vencido',
+      texto: `Vencido hace ${Math.abs(dias)}d (día ${diaLimite})`,
+      corto: `vencido hace ${Math.abs(dias)}d`,
+      urgente: true,
+    };
+  }
+  if (dias === 0) {
+    return {
+      nivel: 'hoy',
+      texto: `¡Vence hoy! (día ${diaLimite})`,
+      corto: 'vence hoy',
+      urgente: true,
+    };
+  }
+  if (dias <= 3) {
+    return {
+      nivel: 'pronto',
+      texto: `Vence en ${dias} ${dias === 1 ? 'día' : 'días'} (día ${diaLimite})`,
+      corto: `en ${dias}d`,
+      urgente: true,
+    };
+  }
+  return {
+    nivel: 'futuro',
+    texto: `Límite día ${diaLimite} (en ${dias}d)`,
+    corto: `día ${diaLimite}`,
+    urgente: false,
+  };
+}
+
 function MovimientoForm({ mov, onClose }: { mov: Movimiento | null; onClose: () => void }) {
   const { addMovimiento, editMovimiento } = useData();
   const esCompInicial = Boolean(mov?.valor_total && mov.valor_total > mov.valor);
@@ -435,6 +541,7 @@ function MovimientoForm({ mov, onClose }: { mov: Movimiento | null; onClose: () 
   const [compartido, setCompartido] = useState(esCompInicial);
   const [valorTotal, setValorTotal] = useState(mov?.valor_total ?? 0);
   const [valor, setValor] = useState(mov?.valor ?? 0);
+  const [diaLimite, setDiaLimite] = useState(mov?.dia_limite ? String(mov.dia_limite) : '');
   const [notas, setNotas] = useState(mov?.notas ?? '');
   const [recurrente, setRecurrente] = useState(mov?.recurrente ?? true);
   const [error, setError] = useState('');
@@ -456,6 +563,12 @@ function MovimientoForm({ mov, onClose }: { mov: Movimiento | null; onClose: () 
     }
   };
 
+  const parseDia = (s: string) => {
+    if (!s.trim()) return null;
+    const n = parseInt(s, 10);
+    return Number.isFinite(n) && n >= 1 && n <= 31 ? n : NaN;
+  };
+
   const guardar = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!concepto.trim()) return setError('Escribe el concepto.');
@@ -463,12 +576,15 @@ function MovimientoForm({ mov, onClose }: { mov: Movimiento | null; onClose: () 
     if (compartido && valorTotal <= valor) {
       return setError('En un gasto compartido, el valor total debe ser mayor a tu parte.');
     }
+    const dia = parseDia(diaLimite);
+    if (Number.isNaN(dia)) return setError('El día límite debe estar entre 1 y 31.');
     onClose();
     const datos = {
       concepto: concepto.trim(),
       categoria,
       valor,
       valor_total: compartido ? valorTotal : null,
+      dia_limite: dia,
       notas: notas.trim(),
       recurrente,
     };
@@ -479,9 +595,21 @@ function MovimientoForm({ mov, onClose }: { mov: Movimiento | null; onClose: () 
   return (
     <Modal title={mov ? 'Editar compromiso' : 'Nuevo compromiso'} onClose={onClose}>
       <form onSubmit={guardar} className="space-y-4">
-        <Field label="Concepto" htmlFor="concepto">
-          <input id="concepto" className="input" value={concepto} onChange={(e) => setConcepto(e.target.value)} autoFocus placeholder="Ej. Arriendo" />
-        </Field>
+        <div className="grid grid-cols-[1fr_6.5rem] gap-2">
+          <Field label="Concepto" htmlFor="concepto">
+            <input id="concepto" className="input" value={concepto} onChange={(e) => setConcepto(e.target.value)} autoFocus placeholder="Ej. Arriendo" />
+          </Field>
+          <Field label="Día límite" htmlFor="dia-limite">
+            <input
+              id="dia-limite"
+              className="input num text-center"
+              inputMode="numeric"
+              placeholder="Ej. 10"
+              value={diaLimite}
+              onChange={(e) => setDiaLimite(e.target.value.replace(/\D/g, '').slice(0, 2))}
+            />
+          </Field>
+        </div>
 
         <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 p-3 dark:border-white/10">
           <span className="flex items-center gap-2.5">

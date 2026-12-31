@@ -12,7 +12,8 @@ import type {
   NewGasto,
   NewMovimiento,
 } from './types';
-import { esMedioTarjeta } from './types';
+import { esMedioEfectivo, esMedioTarjeta } from './types';
+import { nombreMesCorto } from './format';
 
 function check<T>(res: { data: T; error: unknown }): T {
   if (res.error) throw res.error;
@@ -250,6 +251,7 @@ export async function clonarMes(
     categoria: m.categoria,
     valor: m.valor,
     valor_total: m.valor_total ?? null,
+    dia_limite: m.dia_limite ?? null,
     estado: 'Pendiente',
     recurrente: true,
     notas: m.notas ?? '',
@@ -269,6 +271,7 @@ export async function clonarMes(
         concepto: `${medio} (consumos ${origen} - 1 cuota)`,
         categoria: 'Tarjeta',
         valor: total,
+        dia_limite: d?.dia_pago ?? null,
         estado: 'Pendiente',
         recurrente: false,
         notas: [corte, pago].filter(Boolean).join(' - ') || 'Traído desde el control diario',
@@ -279,6 +282,58 @@ export async function clonarMes(
 
   if (nuevos.length) check(await db().from('movimientos').insert(nuevos));
   return { movimientos: recurrentes.length, tarjetas };
+}
+
+// ---------------------------------------------------------------- Comparativo mensual
+
+export interface ResumenMensual {
+  mes: string;
+  label: string;
+  ingresos: number;
+  compromisos: number;
+  gastosEfectivo: number;
+  dineroLibre: number;
+}
+
+/** Resume todos los meses disponibles (últimos 12) para el gráfico comparativo mes a mes. */
+export async function fetchHistoricoMensual(): Promise<ResumenMensual[]> {
+  const [ing, mov, gas] = await Promise.all([
+    db().from('ingresos').select('mes,base,extra'),
+    db().from('movimientos').select('mes,valor'),
+    db().from('gastos_diarios').select('mes,medio,valor'),
+  ]);
+
+  const map = new Map<string, { ingresos: number; compromisos: number; gastosEfectivo: number }>();
+  const ensure = (m: string) => {
+    let row = map.get(m);
+    if (!row) {
+      row = { ingresos: 0, compromisos: 0, gastosEfectivo: 0 };
+      map.set(m, row);
+    }
+    return row;
+  };
+
+  for (const r of (check(ing) as { mes: string; base: number; extra: number }[]) ?? []) {
+    ensure(r.mes).ingresos += (r.base || 0) + (r.extra || 0);
+  }
+  for (const r of (check(mov) as { mes: string; valor: number }[]) ?? []) {
+    ensure(r.mes).compromisos += r.valor || 0;
+  }
+  for (const r of (check(gas) as { mes: string; medio: string; valor: number }[]) ?? []) {
+    if (esMedioEfectivo(r.medio)) ensure(r.mes).gastosEfectivo += r.valor || 0;
+  }
+
+  return [...map.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .slice(-12)
+    .map(([mes, v]) => ({
+      mes,
+      label: nombreMesCorto(mes),
+      ingresos: v.ingresos,
+      compromisos: v.compromisos,
+      gastosEfectivo: v.gastosEfectivo,
+      dineroLibre: v.ingresos - v.compromisos - v.gastosEfectivo,
+    }));
 }
 
 // ---------------------------------------------------------------- Respaldo

@@ -35,6 +35,7 @@ create table if not exists public.movimientos (
                 ('Vivienda','Servicios','Crédito','Tarjeta','Salud','Hogar','Personal','Otros')),
   valor       bigint not null check (valor >= 0),
   valor_total bigint check (valor_total is null or valor_total >= 0),
+  dia_limite  int check (dia_limite is null or dia_limite between 1 and 31),
   estado      text not null default 'Pendiente' check (estado in ('Pendiente','Pagado')),
   recurrente  boolean not null default true,
   notas       text default '',
@@ -62,6 +63,8 @@ create table if not exists public.gastos_diarios (
 -- Migraciones idempotentes para bases de datos ya creadas
 alter table public.movimientos
   add column if not exists valor_total bigint check (valor_total is null or valor_total >= 0);
+alter table public.movimientos
+  add column if not exists dia_limite int check (dia_limite is null or dia_limite between 1 and 31);
 alter table public.gastos_diarios
   add column if not exists valor_total bigint check (valor_total is null or valor_total >= 0);
 

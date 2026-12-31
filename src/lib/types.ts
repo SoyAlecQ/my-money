@@ -51,6 +51,7 @@ export interface Movimiento {
   categoria: Categoria;
   valor: number;
   valor_total?: number | null;
+  dia_limite?: number | null;
   estado: Estado;
   recurrente: boolean;
   notas: string;

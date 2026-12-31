@@ -1,9 +1,10 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bar,
   BarChart,
   CartesianGrid,
   Cell,
+  Legend,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -11,9 +12,9 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { CopyPlus, Download, FileSpreadsheet, FileUp, PieChart as PieIcon, Shield } from 'lucide-react';
+import { CopyPlus, Download, FileSpreadsheet, FileUp, PieChart as PieIcon, Shield, TrendingUp } from 'lucide-react';
 import { useData } from '../lib/store';
-import { exportarTodo } from '../lib/api';
+import { exportarTodo, fetchHistoricoMensual, type ResumenMensual } from '../lib/api';
 import { csvUnico, descargar, hojasCSV, type HojaCSV } from '../lib/csv';
 import { formatCOP, mensajeError, nombreMes, todayBogota } from '../lib/format';
 import type { Backup } from '../lib/types';
@@ -23,10 +24,30 @@ import { EmptyState, SectionTitle, Spinner, useUI } from '../components/ui';
 const COLORES_TIPO = ['#34d399', '#38bdf8', '#fb923c', '#a78bfa', '#facc15', '#f472b6', '#94a3b8'];
 
 export function Resumen({ onClonar }: { onClonar: () => void }) {
-  const { mes, movimientos, gastos, importar } = useData();
+  const { mes, meses, ingreso, movimientos, gastos, importar } = useData();
   const { toast, confirm } = useUI();
   const fileRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState<'json' | 'csv' | 'import' | null>(null);
+  const [historico, setHistorico] = useState<ResumenMensual[]>([]);
+  const [loadingHist, setLoadingHist] = useState(true);
+
+  useEffect(() => {
+    let alive = true;
+    setLoadingHist(true);
+    fetchHistoricoMensual()
+      .then((rows) => {
+        if (alive) setHistorico(rows);
+      })
+      .catch(() => {
+        /* silencioso */
+      })
+      .finally(() => {
+        if (alive) setLoadingHist(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [meses.length, ingreso?.base, ingreso?.extra, movimientos, gastos]);
 
   const porCategoria = useMemo(() => {
     const map = new Map<string, number>();
@@ -118,7 +139,100 @@ export function Resumen({ onClonar }: { onClonar: () => void }) {
 
   return (
     <div className="space-y-5">
-      {/* Gráficos */}
+      {/* Comparativo mes a mes */}
+      <div className="card p-4">
+        <SectionTitle
+          right={
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+              {historico.length ? `${historico.length} ${historico.length === 1 ? 'mes' : 'meses'}` : ''}
+            </span>
+          }
+        >
+          <span className="flex items-center gap-2">
+            <TrendingUp className="size-4 text-emerald-500" /> Comparativo mes a mes
+          </span>
+        </SectionTitle>
+        {loadingHist ? (
+          <div className="flex h-56 items-center justify-center text-slate-400">
+            <Spinner className="size-6" />
+          </div>
+        ) : historico.length === 0 ? (
+          <EmptyState
+            icon={<TrendingUp className="size-6" />}
+            title="Aún no hay histórico mensual"
+            text="Cuando registres ingresos y compromisos verás aquí tu evolución mes a mes."
+          />
+        ) : (
+          <>
+            <div className="h-64 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={historico} margin={{ top: 8, right: 8, left: 0, bottom: 4 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.18)" vertical={false} />
+                  <XAxis dataKey="label" tick={{ fontSize: 12, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
+                  <YAxis
+                    tickFormatter={(v: number) =>
+                      Math.abs(v) >= 1_000_000 ? `${(v / 1_000_000).toFixed(1)}M` : `${Math.round(v / 1000)}k`
+                    }
+                    tick={{ fontSize: 11, fill: '#94a3b8' }}
+                    axisLine={false}
+                    tickLine={false}
+                    width={46}
+                  />
+                  <Tooltip
+                    formatter={(v: number, name: string) => [formatCOP(v), name]}
+                    cursor={{ fill: 'rgba(148,163,184,0.08)' }}
+                    contentStyle={{
+                      backgroundColor: '#0f172a',
+                      border: '1px solid rgba(255,255,255,0.1)',
+                      borderRadius: '0.75rem',
+                      color: '#f8fafc',
+                      fontSize: '0.8rem',
+                    }}
+                  />
+                  <Legend wrapperStyle={{ fontSize: '0.75rem', paddingTop: '8px' }} />
+                  <Bar dataKey="ingresos" name="Ingresos" fill="#38bdf8" radius={[6, 6, 0, 0]} maxBarSize={28} />
+                  <Bar dataKey="compromisos" name="Compromisos" fill="#a78bfa" radius={[6, 6, 0, 0]} maxBarSize={28} />
+                  <Bar dataKey="gastosEfectivo" name="Gastos diarios" fill="#fb923c" radius={[6, 6, 0, 0]} maxBarSize={28} />
+                  <Bar dataKey="dineroLibre" name="Dinero libre" fill="#34d399" radius={[6, 6, 0, 0]} maxBarSize={28} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+            {historico.length === 1 && (
+              <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                Cuando clones o crees el mes siguiente verás aquí la comparación lado a lado de tus ingresos, compromisos, gastos y dinero libre.
+              </p>
+            )}
+            <div className="mt-4 overflow-x-auto">
+              <table className="w-full min-w-[30rem] text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500 dark:border-white/10 dark:text-slate-400">
+                    <th className="py-2 text-left font-semibold">Mes</th>
+                    <th className="py-2 text-right font-semibold">Ingresos</th>
+                    <th className="py-2 text-right font-semibold">Compromisos</th>
+                    <th className="py-2 text-right font-semibold">Gastos diarios</th>
+                    <th className="py-2 text-right font-semibold">Dinero libre</th>
+                  </tr>
+                </thead>
+                <tbody className="num divide-y divide-slate-200/70 dark:divide-white/5">
+                  {[...historico].reverse().map((h) => (
+                    <tr key={h.mes} className={h.mes === mes ? 'bg-emerald-500/[0.06] font-semibold' : ''}>
+                      <td className="py-2 text-left">{nombreMes(h.mes)}</td>
+                      <td className="py-2 text-right text-sky-600 dark:text-sky-400">{formatCOP(h.ingresos)}</td>
+                      <td className="py-2 text-right">{formatCOP(h.compromisos)}</td>
+                      <td className="py-2 text-right">{formatCOP(h.gastosEfectivo)}</td>
+                      <td className={`py-2 text-right font-bold ${h.dineroLibre >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
+                        {formatCOP(h.dineroLibre)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Gráficos del mes activo */}
       <div className="grid gap-4 lg:grid-cols-2">
         {/* Dona: compromisos por categoría */}
         <div className="card p-4">

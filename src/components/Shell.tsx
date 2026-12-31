@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import {
   BarChart3,
   Check,
@@ -26,7 +26,8 @@ import { ClonarMesModal } from './ClonarMesModal';
 import { Cascada } from '../tabs/Cascada';
 import { ControlDiario } from '../tabs/ControlDiario';
 import { Deudas } from '../tabs/Deudas';
-import { Resumen } from '../tabs/Resumen';
+
+const Resumen = lazy(() => import('../tabs/Resumen').then((m) => ({ default: m.Resumen })));
 
 const TABS = [
   { id: 'cascada', label: 'Flujo', full: '1. Flujo en Cascada', icon: Layers },
@@ -206,7 +207,17 @@ export function Shell({ email, theme }: { email: string; theme: ThemeApi }) {
           {tab === 'cascada' && <Cascada />}
           {tab === 'diario' && <ControlDiario />}
           {tab === 'deudas' && <Deudas />}
-          {tab === 'resumen' && <Resumen onClonar={() => setClonarOpen(true)} />}
+          {tab === 'resumen' && (
+            <Suspense
+              fallback={
+                <div className="card flex h-56 items-center justify-center text-slate-400">
+                  <Spinner className="size-6" />
+                </div>
+              }
+            >
+              <Resumen onClonar={() => setClonarOpen(true)} />
+            </Suspense>
+          )}
         </section>
       </main>
 
