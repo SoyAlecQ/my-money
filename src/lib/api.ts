@@ -252,6 +252,7 @@ export async function clonarMes(
     valor: m.valor,
     valor_total: m.valor_total ?? null,
     dia_limite: m.dia_limite ?? null,
+    numero_cuenta: m.numero_cuenta ?? '',
     estado: 'Pendiente',
     recurrente: true,
     notas: m.notas ?? '',

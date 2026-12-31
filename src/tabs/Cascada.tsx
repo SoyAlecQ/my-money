@@ -6,6 +6,8 @@ import {
   Circle,
   Copy,
   GripVertical,
+  HandCoins,
+  Hash,
   Layers,
   Pencil,
   Plus,
@@ -15,8 +17,15 @@ import {
 } from 'lucide-react';
 import { useData } from '../lib/store';
 import { diffDias, fechaISO, formatCOP, nombreMes, todayBogota } from '../lib/format';
-import { CATEGORIAS, type Categoria, type Movimiento } from '../lib/types';
-import { EmptyState, Field, Modal, MoneyInput, useUI } from '../components/ui';
+import {
+  CATEGORIAS,
+  TIPOS_ABONO,
+  type Categoria,
+  type DeudaTarjeta,
+  type Movimiento,
+  type TipoAbono,
+} from '../lib/types';
+import { EmptyState, Field, Modal, MoneyInput, Spinner, useUI } from '../components/ui';
 
 type Filtro = 'Todos' | 'Pendientes' | 'Pagados';
 
@@ -32,10 +41,11 @@ export const COLOR_CATEGORIA: Record<Categoria, string> = {
 };
 
 export function Cascada() {
-  const { mes, movimientos, kpis, toggleEstado, removeMovimiento, reorderMovimientos } = useData();
+  const { mes, movimientos, deudas, kpis, toggleEstado, removeMovimiento, reorderMovimientos } = useData();
   const { confirm, toast } = useUI();
   const [filtro, setFiltro] = useState<Filtro>('Todos');
   const [editar, setEditar] = useState<Movimiento | 'nuevo' | null>(null);
+  const [abonoPendiente, setAbonoPendiente] = useState<{ mov: Movimiento; deudaId: string } | null>(null);
 
   // Estado de arrastre (funciona con mouse en PC y touch en celular vía Pointer Events).
   const listRef = useRef<HTMLUListElement>(null);
@@ -284,6 +294,25 @@ export function Cascada() {
                           {lim.texto}
                         </span>
                       )}
+                      {m.numero_cuenta?.trim() && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(m.numero_cuenta!.trim());
+                              toast(`Cuenta ${m.numero_cuenta!.trim()} copiada`);
+                            } catch {
+                              /* sin permiso de portapapeles */
+                            }
+                          }}
+                          title="Copiar número de cuenta para pago en línea"
+                          className="num inline-flex items-center gap-1 rounded-full bg-violet-500/15 px-2 py-0.5 text-[11px] font-semibold text-violet-700 transition hover:bg-violet-500/25 active:scale-95 dark:text-violet-300"
+                        >
+                          <Hash className="size-3" />
+                          <span>Cta: {m.numero_cuenta.trim()}</span>
+                          <Copy className="size-2.5 opacity-75" />
+                        </button>
+                      )}
                       {m.valor_total != null && m.valor_total > m.valor && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300">
                           <Users className="size-3" /> Compartido
@@ -318,7 +347,14 @@ export function Cascada() {
                   </p>
 
                   <button
-                    onClick={() => void toggleEstado(m)}
+                    onClick={async () => {
+                      const pasaAPagado = m.estado === 'Pendiente';
+                      await toggleEstado(m);
+                      if (pasaAPagado) {
+                        const sugerida = buscarDeudaAsociada(m, deudas);
+                        if (sugerida) setAbonoPendiente({ mov: m, deudaId: sugerida.id });
+                      }
+                    }}
                     className={`col-start-3 row-start-2 flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-3 text-sm font-bold transition active:scale-95 md:col-start-auto md:row-start-auto ${
                       pagado
                         ? 'bg-emerald-500 text-slate-950'
@@ -376,6 +412,14 @@ export function Cascada() {
       />
 
       {editar && <MovimientoForm mov={editar === 'nuevo' ? null : editar} onClose={() => setEditar(null)} />}
+      {abonoPendiente && (
+        <AbonoRapidoModal
+          mes={mes}
+          mov={abonoPendiente.mov}
+          deudaInicialId={abonoPendiente.deudaId}
+          onClose={() => setAbonoPendiente(null)}
+        />
+      )}
     </div>
   );
 }
@@ -534,6 +578,7 @@ function MovimientoForm({ mov, onClose }: { mov: Movimiento | null; onClose: () 
   const [valorTotal, setValorTotal] = useState(mov?.valor_total ?? 0);
   const [valor, setValor] = useState(mov?.valor ?? 0);
   const [diaLimite, setDiaLimite] = useState(mov?.dia_limite ? String(mov.dia_limite) : '');
+  const [numeroCuenta, setNumeroCuenta] = useState(mov?.numero_cuenta ?? '');
   const [notas, setNotas] = useState(mov?.notas ?? '');
   const [recurrente, setRecurrente] = useState(mov?.recurrente ?? true);
   const [error, setError] = useState('');
@@ -577,12 +622,15 @@ function MovimientoForm({ mov, onClose }: { mov: Movimiento | null; onClose: () 
       valor,
       valor_total: compartido ? valorTotal : null,
       dia_limite: dia,
+      numero_cuenta: numeroCuenta.trim(),
       notas: notas.trim(),
       recurrente,
     };
     if (mov) await editMovimiento(mov.id, datos);
     else await addMovimiento({ ...datos, estado: 'Pendiente' });
   };
+
+  const mostrarCuenta = categoria === 'Servicios' || Boolean(numeroCuenta.trim());
 
   return (
     <Modal title={mov ? 'Editar compromiso' : 'Nuevo compromiso'} onClose={onClose}>
@@ -673,6 +721,25 @@ function MovimientoForm({ mov, onClose }: { mov: Movimiento | null; onClose: () 
             ))}
           </div>
         </Field>
+
+        {mostrarCuenta && (
+          <div className="rounded-2xl border border-violet-500/30 bg-violet-500/[0.05] p-3.5">
+            <Field label="Número de cuenta / referencia de pago" htmlFor="numero-cuenta">
+              <input
+                id="numero-cuenta"
+                className="input num"
+                value={numeroCuenta}
+                onChange={(e) => setNumeroCuenta(e.target.value)}
+                placeholder="Ej. 123456789 (para pagar por PSE / Nequi)"
+                autoComplete="off"
+              />
+            </Field>
+            <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+              Se conserva al clonar el mes y podrás copiarlo en 1 toque desde la tabla.
+            </p>
+          </div>
+        )}
+
         <Field label="Notas" htmlFor="notas">
           <input id="notas" className="input" value={notas} onChange={(e) => setNotas(e.target.value)} placeholder="Opcional" />
         </Field>
@@ -690,6 +757,153 @@ function MovimientoForm({ mov, onClose }: { mov: Movimiento | null; onClose: () 
           </button>
           <button type="submit" className="btn-primary">
             Guardar
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+// ------------------------------------------------------------------ Conexión Pagado -> Deudas
+
+function normalizar(s: string): string {
+  return s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+function buscarDeudaAsociada(m: Movimiento, deudas: DeudaTarjeta[]): DeudaTarjeta | null {
+  const activas = deudas.filter((d) => d.saldo_actual > 0);
+  if (!activas.length) return null;
+
+  const txt = normalizar(m.concepto);
+  const esTipoDeuda = m.categoria === 'Crédito' || m.categoria === 'Tarjeta';
+
+  // Coincidencias específicas más comunes
+  if (/\bnu\b/.test(txt)) {
+    const d = activas.find((x) => /\bnu\b/.test(normalizar(x.nombre)));
+    if (d) return d;
+  }
+  if (txt.includes('guama')) {
+    const d = activas.find((x) => normalizar(x.nombre).includes('guama'));
+    if (d) return d;
+  }
+  if (txt.includes('xiaomi') || txt.includes('celular')) {
+    const d = activas.find((x) => /xiaomi|celular/.test(normalizar(x.nombre)));
+    if (d) return d;
+  }
+  if (txt.includes('amigo') || txt.includes('6m') || txt.includes('prestamo')) {
+    const d = activas.find((x) => /amigo|6m|prestamo/.test(normalizar(x.nombre)));
+    if (d) return d;
+  }
+
+  // Coincidencia genérica por palabras clave (>= 4 caracteres)
+  const palabras = txt.split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !['cuota', 'pago', 'mercado', 'tarjeta', 'credito'].includes(w));
+  if (palabras.length) {
+    const match = activas.find((d) => {
+      const nom = normalizar(d.nombre);
+      return palabras.some((w) => nom.includes(w));
+    });
+    if (match) return match;
+  }
+
+  // Si es categoría Crédito o Tarjeta, sugerimos la primera deuda activa del mismo tipo
+  if (esTipoDeuda) {
+    return activas.find((d) => d.tipo === m.categoria) ?? activas[0];
+  }
+  return null;
+}
+
+function AbonoRapidoModal({
+  mes,
+  mov,
+  deudaInicialId,
+  onClose,
+}: {
+  mes: string;
+  mov: Movimiento;
+  deudaInicialId: string;
+  onClose: () => void;
+}) {
+  const { deudas, pagarDeuda } = useData();
+  const activas = deudas.filter((d) => d.saldo_actual > 0);
+  const [deudaId, setDeudaId] = useState(deudaInicialId);
+  const deuda = activas.find((d) => d.id === deudaId) ?? activas[0];
+  const [tipo, setTipo] = useState<TipoAbono>('Cuota ordinaria');
+  const [monto, setMonto] = useState(() => Math.min(mov.valor, deuda?.saldo_actual ?? mov.valor));
+  const [fecha, setFecha] = useState(todayBogota());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  if (!deuda) return null;
+
+  const cambiarDeuda = (id: string) => {
+    setDeudaId(id);
+    const d = activas.find((x) => x.id === id);
+    if (d) setMonto(Math.min(mov.valor, d.saldo_actual));
+  };
+
+  const registrar = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (monto <= 0) return setError('El monto debe ser mayor a $0.');
+    if (monto > deuda.saldo_actual) return setError(`El monto supera el saldo (${formatCOP(deuda.saldo_actual)}).`);
+    setBusy(true);
+    const ok = await pagarDeuda(deuda, {
+      deuda_id: deuda.id,
+      fecha,
+      monto,
+      tipo_abono: tipo,
+      notas: `Desde Flujo en Cascada (${nombreMes(mes)})`,
+    });
+    setBusy(false);
+    if (ok) onClose();
+  };
+
+  return (
+    <Modal title="¿Registrar pago en Deudas?" onClose={onClose}>
+      <p className="mb-4 text-sm text-slate-600 dark:text-slate-300">
+        Marcaste <b>{mov.concepto}</b> como pagado. ¿Quieres descontarlo de una vez de tu deuda/tarjeta?
+      </p>
+      <form onSubmit={registrar} className="space-y-4">
+        <Field label="Deuda / Tarjeta" htmlFor="deuda-rapida">
+          <select id="deuda-rapida" className="input" value={deuda.id} onChange={(e) => cambiarDeuda(e.target.value)}>
+            {activas.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.nombre} (saldo {formatCOP(d.saldo_actual)})
+              </option>
+            ))}
+          </select>
+        </Field>
+        <div className="grid grid-cols-2 gap-2">
+          {TIPOS_ABONO.map((t) => (
+            <button type="button" key={t} onClick={() => setTipo(t)} className={`chip h-auto rounded-xl py-2 text-xs ${tipo === t ? 'chip-on' : ''}`}>
+              {t}
+            </button>
+          ))}
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="Monto a descontar" htmlFor="monto-rapido">
+            <MoneyInput id="monto-rapido" value={monto} onChange={setMonto} />
+          </Field>
+          <Field label="Fecha" htmlFor="fecha-rapido">
+            <input id="fecha-rapido" type="date" className="input px-2 text-sm" value={fecha} onChange={(e) => setFecha(e.target.value)} />
+          </Field>
+        </div>
+        {monto > 0 && monto <= deuda.saldo_actual && (
+          <p className="num rounded-xl bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
+            Nuevo saldo: <b>{formatCOP(deuda.saldo_actual - monto)}</b>
+            {tipo === 'Cuota ordinaria' && <> · {Math.max(0, deuda.cuotas_restantes - 1)} cuotas restantes</>}
+          </p>
+        )}
+        {error && <p className="text-sm text-rose-500">{error}</p>}
+        <div className="grid grid-cols-2 gap-2">
+          <button type="button" className="btn-ghost text-xs sm:text-sm" onClick={onClose}>
+            Solo marcar pagado
+          </button>
+          <button type="submit" className="btn-primary text-xs sm:text-sm" disabled={busy}>
+            {busy ? <Spinner className="size-4" /> : <HandCoins className="size-4" />}
+            Registrar abono
           </button>
         </div>
       </form>
