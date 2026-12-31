@@ -4,15 +4,17 @@ import {
   ArrowUp,
   CheckCircle2,
   Circle,
+  Copy,
   GripVertical,
   Layers,
   Pencil,
   Plus,
   Repeat,
   Trash2,
+  Users,
 } from 'lucide-react';
 import { useData } from '../lib/store';
-import { formatCOP } from '../lib/format';
+import { formatCOP, nombreMes } from '../lib/format';
 import { CATEGORIAS, type Categoria, type Movimiento } from '../lib/types';
 import { EmptyState, Field, Modal, MoneyInput, useUI } from '../components/ui';
 
@@ -30,8 +32,8 @@ export const COLOR_CATEGORIA: Record<Categoria, string> = {
 };
 
 export function Cascada() {
-  const { movimientos, kpis, toggleEstado, removeMovimiento, moveMovimiento, reorderMovimientos } = useData();
-  const { confirm } = useUI();
+  const { mes, movimientos, kpis, toggleEstado, removeMovimiento, moveMovimiento, reorderMovimientos } = useData();
+  const { confirm, toast } = useUI();
   const [filtro, setFiltro] = useState<Filtro>('Todos');
   const [editar, setEditar] = useState<Movimiento | 'nuevo' | null>(null);
 
@@ -178,7 +180,7 @@ export function Cascada() {
           </div>
 
           {/* Encabezado escritorio: más grande y centrado */}
-          <div className="hidden grid-cols-[4rem_1fr_8rem_11.5rem_8.5rem_7.5rem] items-center gap-3 border-b border-slate-200 bg-slate-50/80 px-4 py-3 text-center text-xs font-bold tracking-wide text-slate-700 uppercase md:grid lg:text-sm dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-200">
+          <div className="hidden grid-cols-[4rem_1fr_9.5rem_11.5rem_8.5rem_7.5rem] items-center gap-3 border-b border-slate-200 bg-slate-50/80 px-4 py-3 text-center text-xs font-bold tracking-wide text-slate-700 uppercase md:grid lg:text-sm dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-200">
             <span>#</span>
             <span>Concepto</span>
             <span>Valor</span>
@@ -195,7 +197,7 @@ export function Cascada() {
                 <li
                   key={m.id}
                   data-row-idx={idx}
-                  className={`grid grid-cols-[3.25rem_1fr_auto] items-center gap-x-3 gap-y-2 px-4 py-3 transition md:grid-cols-[4rem_1fr_8rem_11.5rem_8.5rem_7.5rem] ${
+                  className={`grid grid-cols-[3.25rem_1fr_auto] items-center gap-x-3 gap-y-2 px-4 py-3 transition md:grid-cols-[4rem_1fr_9.5rem_11.5rem_8.5rem_7.5rem] ${
                     arrastrando
                       ? 'relative z-10 bg-emerald-500/15 ring-2 ring-emerald-500/60 ring-inset shadow-lg'
                       : pagado
@@ -231,6 +233,11 @@ export function Cascada() {
                         <span className="size-2 rounded-full" style={{ background: COLOR_CATEGORIA[m.categoria] ?? '#94a3b8' }} />
                         {m.categoria}
                       </span>
+                      {m.valor_total != null && m.valor_total > m.valor && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300">
+                          <Users className="size-3" /> Compartido
+                        </span>
+                      )}
                       {m.recurrente && (
                         <span className="inline-flex items-center gap-0.5" title="Recurrente">
                           <Repeat className="size-3" /> Recurrente
@@ -240,7 +247,14 @@ export function Cascada() {
                     </p>
                   </div>
 
-                  <p className="num text-right font-bold">{formatCOP(m.valor)}</p>
+                  <div className="num text-right">
+                    <p className="font-bold">{formatCOP(m.valor)}</p>
+                    {m.valor_total != null && m.valor_total > m.valor && (
+                      <p className="text-[11px] text-sky-600 dark:text-sky-400">
+                        Total {formatCOP(m.valor_total)} ({Math.round((m.valor / m.valor_total) * 100)}%)
+                      </p>
+                    )}
+                  </div>
 
                   {/* Saldo + estado en móvil en segunda línea */}
                   <p
@@ -292,7 +306,7 @@ export function Cascada() {
           {/* Totales */}
           <div className="grid grid-cols-2 gap-3 border-t border-slate-200 px-4 py-3 text-sm md:grid-cols-3 dark:border-white/5">
             <div>
-              <p className="text-xs text-slate-500 dark:text-slate-400">Total compromisos</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">Total compromisos (tu parte)</p>
               <p className="num font-bold">{formatCOP(kpis.totalCompromisos)}</p>
             </div>
             <div>
@@ -309,7 +323,78 @@ export function Cascada() {
         </div>
       )}
 
+      {/* Resumen de gastos compartidos */}
+      <ResumenCompartidos
+        mes={mes}
+        compartidos={ordenBase.filter((m) => m.valor_total != null && m.valor_total > m.valor)}
+        onCopied={() => toast('Desglose de compartidos copiado para enviar.')}
+      />
+
       {editar && <MovimientoForm mov={editar === 'nuevo' ? null : editar} onClose={() => setEditar(null)} />}
+    </div>
+  );
+}
+
+function ResumenCompartidos({
+  mes,
+  compartidos,
+  onCopied,
+}: {
+  mes: string;
+  compartidos: Movimiento[];
+  onCopied: () => void;
+}) {
+  if (!compartidos.length) return null;
+  const totalGeneral = compartidos.reduce((s, m) => s + (m.valor_total ?? m.valor), 0);
+  const miParte = compartidos.reduce((s, m) => s + m.valor, 0);
+  const otraParte = totalGeneral - miParte;
+
+  const copiar = async () => {
+    const lineas = [
+      `Gastos compartidos — ${nombreMes(mes)}`,
+      '',
+      ...compartidos.map((m) => {
+        const tot = m.valor_total ?? m.valor;
+        const otro = tot - m.valor;
+        return `• ${m.concepto}: Total ${formatCOP(tot)} | Mi parte ${formatCOP(m.valor)} | Otra parte ${formatCOP(otro)}`;
+      }),
+      '',
+      `Total compartido: ${formatCOP(totalGeneral)}`,
+      `Mi parte: ${formatCOP(miParte)}`,
+      `Otra parte: ${formatCOP(otraParte)}`,
+    ];
+    try {
+      await navigator.clipboard.writeText(lineas.join('\n'));
+      onCopied();
+    } catch {
+      /* sin permiso de portapapeles */
+    }
+  };
+
+  return (
+    <div className="card border-sky-500/30 bg-sky-500/[0.04] p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="flex items-center gap-2 text-sm font-bold text-sky-700 dark:text-sky-300">
+          <Users className="size-4" /> Gastos compartidos del mes ({compartidos.length})
+        </p>
+        <button type="button" onClick={() => void copiar()} className="btn-ghost min-h-9 px-3 py-1.5 text-xs">
+          <Copy className="size-3.5" /> Copiar desglose
+        </button>
+      </div>
+      <div className="mt-3 grid grid-cols-3 gap-2 text-sm">
+        <div className="rounded-xl bg-white/70 p-3 dark:bg-white/[0.03]">
+          <p className="text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400">Gasto total</p>
+          <p className="num mt-0.5 text-base font-extrabold">{formatCOP(totalGeneral)}</p>
+        </div>
+        <div className="rounded-xl bg-white/70 p-3 dark:bg-white/[0.03]">
+          <p className="text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400">Tu parte</p>
+          <p className="num mt-0.5 text-base font-extrabold text-emerald-600 dark:text-emerald-400">{formatCOP(miParte)}</p>
+        </div>
+        <div className="rounded-xl bg-white/70 p-3 dark:bg-white/[0.03]">
+          <p className="text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400">Otra parte</p>
+          <p className="num mt-0.5 text-base font-extrabold text-sky-600 dark:text-sky-400">{formatCOP(otraParte)}</p>
+        </div>
+      </div>
     </div>
   );
 }
@@ -344,19 +429,49 @@ function IconBtn({
 
 function MovimientoForm({ mov, onClose }: { mov: Movimiento | null; onClose: () => void }) {
   const { addMovimiento, editMovimiento } = useData();
+  const esCompInicial = Boolean(mov?.valor_total && mov.valor_total > mov.valor);
   const [concepto, setConcepto] = useState(mov?.concepto ?? '');
   const [categoria, setCategoria] = useState<Categoria>(mov?.categoria ?? 'Otros');
+  const [compartido, setCompartido] = useState(esCompInicial);
+  const [valorTotal, setValorTotal] = useState(mov?.valor_total ?? 0);
   const [valor, setValor] = useState(mov?.valor ?? 0);
   const [notas, setNotas] = useState(mov?.notas ?? '');
   const [recurrente, setRecurrente] = useState(mov?.recurrente ?? true);
   const [error, setError] = useState('');
 
+  const toggleCompartido = (checked: boolean) => {
+    setCompartido(checked);
+    if (checked) {
+      if (!valorTotal && valor > 0) setValorTotal(valor * 2);
+    } else {
+      setValorTotal(0);
+    }
+  };
+
+  const onChangeTotal = (nuevoTotal: number) => {
+    setValorTotal(nuevoTotal);
+    // Si aún no hay parte personalizada o estaba al 50%, mantenemos el 50% cómodo.
+    if (valor === 0 || valor === Math.round(valorTotal / 2)) {
+      setValor(Math.round(nuevoTotal / 2));
+    }
+  };
+
   const guardar = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!concepto.trim()) return setError('Escribe el concepto.');
-    if (valor <= 0) return setError('El valor debe ser mayor a $0.');
+    if (valor <= 0) return setError('Tu parte debe ser mayor a $0.');
+    if (compartido && valorTotal <= valor) {
+      return setError('En un gasto compartido, el valor total debe ser mayor a tu parte.');
+    }
     onClose();
-    const datos = { concepto: concepto.trim(), categoria, valor, notas: notas.trim(), recurrente };
+    const datos = {
+      concepto: concepto.trim(),
+      categoria,
+      valor,
+      valor_total: compartido ? valorTotal : null,
+      notas: notas.trim(),
+      recurrente,
+    };
     if (mov) await editMovimiento(mov.id, datos);
     else await addMovimiento({ ...datos, estado: 'Pendiente' });
   };
@@ -367,9 +482,67 @@ function MovimientoForm({ mov, onClose }: { mov: Movimiento | null; onClose: () 
         <Field label="Concepto" htmlFor="concepto">
           <input id="concepto" className="input" value={concepto} onChange={(e) => setConcepto(e.target.value)} autoFocus placeholder="Ej. Arriendo" />
         </Field>
-        <Field label="Valor" htmlFor="valor">
-          <MoneyInput id="valor" value={valor} onChange={setValor} />
-        </Field>
+
+        <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 p-3 dark:border-white/10">
+          <span className="flex items-center gap-2.5">
+            <Users className="size-4 text-sky-500" />
+            <span>
+              <span className="block text-sm font-semibold">Gasto compartido</span>
+              <span className="text-xs text-slate-500 dark:text-slate-400">Guarda el total y muestra en la tabla solo tu parte</span>
+            </span>
+          </span>
+          <input
+            type="checkbox"
+            className="size-5 accent-sky-500"
+            checked={compartido}
+            onChange={(e) => toggleCompartido(e.target.checked)}
+          />
+        </label>
+
+        {compartido ? (
+          <div className="space-y-3 rounded-2xl border border-sky-500/30 bg-sky-500/[0.05] p-3.5">
+            <Field label="Valor total del gasto" htmlFor="valor-total">
+              <MoneyInput id="valor-total" value={valorTotal} onChange={onChangeTotal} />
+            </Field>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Reparto rápido:</span>
+              <button
+                type="button"
+                className={`chip min-h-8 py-1 text-xs ${valorTotal > 0 && valor === Math.round(valorTotal / 2) ? 'chip-on' : ''}`}
+                onClick={() => setValor(Math.round(valorTotal / 2))}
+                disabled={valorTotal <= 0}
+              >
+                50% (÷2)
+              </button>
+              <button
+                type="button"
+                className={`chip min-h-8 py-1 text-xs ${valorTotal > 0 && valor === Math.round(valorTotal / 3) ? 'chip-on' : ''}`}
+                onClick={() => setValor(Math.round(valorTotal / 3))}
+                disabled={valorTotal <= 0}
+              >
+                33% (÷3)
+              </button>
+            </div>
+            <Field label="Tu parte (valor en la tabla)" htmlFor="valor">
+              <MoneyInput id="valor" value={valor} onChange={setValor} />
+            </Field>
+            {valorTotal > valor && valor > 0 && (
+              <p className="num flex justify-between rounded-xl bg-white/70 px-3 py-2 text-xs dark:bg-white/[0.04]">
+                <span>
+                  Tu parte: <b>{Math.round((valor / valorTotal) * 100)}%</b>
+                </span>
+                <span className="text-sky-600 dark:text-sky-400">
+                  Otra parte: <b>{formatCOP(valorTotal - valor)}</b>
+                </span>
+              </p>
+            )}
+          </div>
+        ) : (
+          <Field label="Valor" htmlFor="valor">
+            <MoneyInput id="valor" value={valor} onChange={setValor} />
+          </Field>
+        )}
+
         <Field label="Categoría">
           <div className="flex flex-wrap gap-2">
             {CATEGORIAS.map((c) => (

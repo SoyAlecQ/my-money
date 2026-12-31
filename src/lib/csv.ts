@@ -27,12 +27,12 @@ export function hojasCSV(b: Backup): Record<HojaCSV, string> {
       b.data.ingresos.map((i) => [i.id, i.mes, i.base, i.extra, i.base + i.extra]),
     ),
     Movimientos: filas(
-      ['id', 'mes', 'orden', 'concepto', 'categoria', 'valor', 'estado', 'recurrente', 'notas'],
-      b.data.movimientos.map((m) => [m.id, m.mes, m.orden, m.concepto, m.categoria, m.valor, m.estado, m.recurrente, m.notas]),
+      ['id', 'mes', 'orden', 'concepto', 'categoria', 'valor', 'valor_total', 'estado', 'recurrente', 'notas'],
+      b.data.movimientos.map((m) => [m.id, m.mes, m.orden, m.concepto, m.categoria, m.valor, m.valor_total ?? '', m.estado, m.recurrente, m.notas]),
     ),
     Gastos_Diarios: filas(
-      ['id', 'mes', 'fecha', 'descripcion', 'medio', 'tipo', 'valor'],
-      b.data.gastos_diarios.map((g) => [g.id, g.mes, formatFecha(g.fecha), g.descripcion, g.medio, g.tipo, g.valor]),
+      ['id', 'mes', 'fecha', 'descripcion', 'medio', 'tipo', 'valor', 'valor_total'],
+      b.data.gastos_diarios.map((g) => [g.id, g.mes, formatFecha(g.fecha), g.descripcion, g.medio, g.tipo, g.valor, g.valor_total ?? '']),
     ),
     Deudas_Tarjetas: filas(
       ['id', 'nombre', 'tipo', 'monto_inicial_o_cupo', 'saldo_actual', 'cuota_mensual', 'cuotas_restantes', 'dia_corte', 'dia_pago', 'notas'],

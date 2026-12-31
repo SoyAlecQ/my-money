@@ -6,19 +6,19 @@ export const MES_SEED = '2027-01';
 export const SEED_INGRESO = { mes: MES_SEED, base: 3_250_262, extra: 0 };
 
 export const SEED_MOVIMIENTOS: NewMovimiento[] = [
-  { orden: 1, concepto: 'Arriendo (parte compartida)', categoria: 'Vivienda', valor: 400000, recurrente: true, notas: 'Total apto $800.000 (compartido)' },
-  { orden: 2, concepto: 'Energía (Enerca)', categoria: 'Servicios', valor: 175000, recurrente: true, notas: 'Meta bajando uso de aire acondicionado' },
-  { orden: 3, concepto: 'Gas (Cusianagas)', categoria: 'Servicios', valor: 2521, recurrente: true, notas: 'Límite día 3 del mes' },
-  { orden: 4, concepto: 'Internet hogar', categoria: 'Servicios', valor: 55000, recurrente: true, notas: 'Límite día 4 del mes' },
-  { orden: 5, concepto: 'Celular Xiaomi 15T Pro (cuota)', categoria: 'Crédito', valor: 225918, recurrente: true, notas: 'Límite día 17 del mes' },
-  { orden: 6, concepto: 'Préstamo amigo ($6M - 36 meses)', categoria: 'Crédito', valor: 239000, recurrente: true, notas: 'Inicia pago el 10 de enero 2027' },
-  { orden: 7, concepto: 'Tarjeta NU (mercado dic - 1 cuota)', categoria: 'Tarjeta', valor: 230000, recurrente: false, notas: 'Corte día 20 - Pago límite día 9' },
-  { orden: 8, concepto: 'Tarjeta Guama (mercado dic - 1 cuota)', categoria: 'Tarjeta', valor: 120000, recurrente: false, notas: 'Corte día 1 - Pago límite día 11' },
-  { orden: 9, concepto: 'Gimnasio', categoria: 'Salud', valor: 100000, recurrente: true, notas: 'Retomado en enero' },
-  { orden: 10, concepto: 'Carnes (compartido)', categoria: 'Hogar', valor: 75000, recurrente: true, notas: 'Gasto compartido apartamento' },
-  { orden: 11, concepto: 'Agua potable (compartido)', categoria: 'Hogar', valor: 50000, recurrente: true, notas: 'Gasto compartido apartamento' },
-  { orden: 12, concepto: 'Comida y arena gatos (compartido)', categoria: 'Hogar', valor: 75000, recurrente: true, notas: 'Gasto compartido apartamento' },
-  { orden: 13, concepto: 'Peluquería', categoria: 'Personal', valor: 50000, recurrente: true, notas: 'Cuidado personal' },
+  { orden: 1, concepto: 'Arriendo (parte compartida)', categoria: 'Vivienda', valor: 400000, valor_total: 800000, recurrente: true, notas: 'Total apto $800.000 (compartido)' },
+  { orden: 2, concepto: 'Energía (Enerca)', categoria: 'Servicios', valor: 175000, valor_total: null, recurrente: true, notas: 'Meta bajando uso de aire acondicionado' },
+  { orden: 3, concepto: 'Gas (Cusianagas)', categoria: 'Servicios', valor: 2521, valor_total: null, recurrente: true, notas: 'Límite día 3 del mes' },
+  { orden: 4, concepto: 'Internet hogar', categoria: 'Servicios', valor: 55000, valor_total: null, recurrente: true, notas: 'Límite día 4 del mes' },
+  { orden: 5, concepto: 'Celular Xiaomi 15T Pro (cuota)', categoria: 'Crédito', valor: 225918, valor_total: null, recurrente: true, notas: 'Límite día 17 del mes' },
+  { orden: 6, concepto: 'Préstamo amigo ($6M - 36 meses)', categoria: 'Crédito', valor: 239000, valor_total: null, recurrente: true, notas: 'Inicia pago el 10 de enero 2027' },
+  { orden: 7, concepto: 'Tarjeta NU (mercado dic - 1 cuota)', categoria: 'Tarjeta', valor: 230000, valor_total: null, recurrente: false, notas: 'Corte día 20 - Pago límite día 9' },
+  { orden: 8, concepto: 'Tarjeta Guama (mercado dic - 1 cuota)', categoria: 'Tarjeta', valor: 120000, valor_total: null, recurrente: false, notas: 'Corte día 1 - Pago límite día 11' },
+  { orden: 9, concepto: 'Gimnasio', categoria: 'Salud', valor: 100000, valor_total: null, recurrente: true, notas: 'Retomado en enero' },
+  { orden: 10, concepto: 'Carnes (compartido)', categoria: 'Hogar', valor: 75000, valor_total: 150000, recurrente: true, notas: 'Gasto compartido apartamento' },
+  { orden: 11, concepto: 'Agua potable (compartido)', categoria: 'Hogar', valor: 50000, valor_total: 100000, recurrente: true, notas: 'Gasto compartido apartamento' },
+  { orden: 12, concepto: 'Comida y arena gatos (compartido)', categoria: 'Hogar', valor: 75000, valor_total: 150000, recurrente: true, notas: 'Gasto compartido apartamento' },
+  { orden: 13, concepto: 'Peluquería', categoria: 'Personal', valor: 50000, valor_total: null, recurrente: true, notas: 'Cuidado personal' },
 ].map((m) => ({ ...m, mes: MES_SEED, estado: 'Pendiente' }) as NewMovimiento);
 
 export const SEED_DEUDAS: NewDeuda[] = [

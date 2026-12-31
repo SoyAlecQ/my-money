@@ -34,6 +34,7 @@ create table if not exists public.movimientos (
   categoria   text not null check (categoria in
                 ('Vivienda','Servicios','Crédito','Tarjeta','Salud','Hogar','Personal','Otros')),
   valor       bigint not null check (valor >= 0),
+  valor_total bigint check (valor_total is null or valor_total >= 0),
   estado      text not null default 'Pendiente' check (estado in ('Pendiente','Pagado')),
   recurrente  boolean not null default true,
   notas       text default '',
@@ -54,8 +55,15 @@ create table if not exists public.gastos_diarios (
   tipo        text not null check (tipo in
                 ('Mercado','Alimentación','Transporte / Moto','Antojo / Domicilio','Hogar','Salud','Otros')),
   valor       bigint not null check (valor >= 0),
+  valor_total bigint check (valor_total is null or valor_total >= 0),
   created_at  timestamptz default now()
 );
+
+-- Migraciones idempotentes para bases de datos ya creadas
+alter table public.movimientos
+  add column if not exists valor_total bigint check (valor_total is null or valor_total >= 0);
+alter table public.gastos_diarios
+  add column if not exists valor_total bigint check (valor_total is null or valor_total >= 0);
 
 -- ---------------------------------------------------------------------
 -- 4. DEUDAS Y TARJETAS

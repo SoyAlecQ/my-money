@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, CalendarDays, CreditCard, Pencil, Plus, Receipt, Trash2 } from 'lucide-react';
+import { AlertTriangle, CalendarDays, CreditCard, Pencil, Plus, Receipt, Trash2, Users } from 'lucide-react';
 import { useData } from '../lib/store';
 import { deudaDeMedio } from '../lib/api';
 import { cicloTarjeta, formatCOP, formatFecha, nombreMes, pct, todayBogota } from '../lib/format';
@@ -111,9 +111,21 @@ export function ControlDiario() {
                           >
                             {g.medio}
                           </span>
+                          {g.valor_total != null && g.valor_total > g.valor && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/15 px-2 py-0.5 text-sky-700 dark:text-sky-300">
+                              <Users className="size-3" /> Compartido
+                            </span>
+                          )}
                         </p>
                       </div>
-                      <span className="num font-bold">{formatCOP(g.valor)}</span>
+                      <div className="num text-right">
+                        <span className="block font-bold">{formatCOP(g.valor)}</span>
+                        {g.valor_total != null && g.valor_total > g.valor && (
+                          <span className="block text-[11px] text-sky-600 dark:text-sky-400">
+                            Total {formatCOP(g.valor_total)} ({Math.round((g.valor / g.valor_total) * 100)}%)
+                          </span>
+                        )}
+                      </div>
                       <div className="flex">
                         <button onClick={() => setEditar(g)} className="rounded-lg p-2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200" aria-label="Editar gasto">
                           <Pencil className="size-4" />
@@ -146,8 +158,11 @@ function GastoForm({ gasto, onDone }: { gasto?: GastoDiario; onDone?: () => void
   const hoy = todayBogota();
   // Si el mes activo no es el actual, sugerimos una fecha dentro del mes activo.
   const fechaDefecto = hoy.startsWith(mes) || !mes ? hoy : `${mes}-01`;
+  const esCompInicial = Boolean(gasto?.valor_total && gasto.valor_total > gasto.valor);
   const [fecha, setFecha] = useState(gasto?.fecha ?? fechaDefecto);
   const [descripcion, setDescripcion] = useState(gasto?.descripcion ?? '');
+  const [compartido, setCompartido] = useState(esCompInicial);
+  const [valorTotal, setValorTotal] = useState(gasto?.valor_total ?? 0);
   const [valor, setValor] = useState(gasto?.valor ?? 0);
   const [medio, setMedio] = useState<Medio>(gasto?.medio ?? ((localStorage.getItem('mym-medio') as Medio) || 'Efectivo / Nequi'));
   const [tipo, setTipo] = useState<TipoGasto>(gasto?.tipo ?? 'Mercado');
@@ -159,13 +174,38 @@ function GastoForm({ gasto, onDone }: { gasto?: GastoDiario; onDone?: () => void
   const usoTras = tarjeta ? tarjeta.saldo_actual - extraPrevio + valor : 0;
   const pctTras = tarjeta ? pct(usoTras, tarjeta.monto_inicial_o_cupo) : 0;
 
+  const toggleCompartido = (checked: boolean) => {
+    setCompartido(checked);
+    if (checked) {
+      if (!valorTotal && valor > 0) setValorTotal(valor * 2);
+    } else {
+      setValorTotal(0);
+    }
+  };
+
+  const onChangeTotal = (nuevoTotal: number) => {
+    setValorTotal(nuevoTotal);
+    if (valor === 0 || valor === Math.round(valorTotal / 2)) {
+      setValor(Math.round(nuevoTotal / 2));
+    }
+  };
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     if (!descripcion.trim()) return setError('Escribe una descripción.');
-    if (valor <= 0) return setError('El valor debe ser mayor a $0.');
+    if (valor <= 0) return setError('Tu parte debe ser mayor a $0.');
+    if (compartido && valorTotal <= valor) return setError('El valor total debe ser mayor a tu parte.');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return setError('Fecha inválida.');
-    const g: NewGasto = { mes: fecha.slice(0, 7), fecha, descripcion: descripcion.trim(), medio, tipo, valor };
+    const g: NewGasto = {
+      mes: fecha.slice(0, 7),
+      fecha,
+      descripcion: descripcion.trim(),
+      medio,
+      tipo,
+      valor,
+      valor_total: compartido ? valorTotal : null,
+    };
     setBusy(true);
     const ok = gasto ? await editGasto(gasto, g) : await addGasto(g);
     setBusy(false);
@@ -176,6 +216,8 @@ function GastoForm({ gasto, onDone }: { gasto?: GastoDiario; onDone?: () => void
     else {
       setDescripcion('');
       setValor(0);
+      setValorTotal(0);
+      setCompartido(false);
     }
   };
 
@@ -197,9 +239,45 @@ function GastoForm({ gasto, onDone }: { gasto?: GastoDiario; onDone?: () => void
           <input id="fecha" type="date" className="input px-2 text-sm" value={fecha} onChange={(e) => setFecha(e.target.value)} />
         </Field>
       </div>
-      <Field label="Valor" htmlFor="valor-gasto">
-        <MoneyInput id="valor-gasto" value={valor} onChange={setValor} />
-      </Field>
+
+      <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-white/10">
+        <span className="flex items-center gap-1.5 font-semibold">
+          <Users className="size-3.5 text-sky-500" /> Gasto compartido
+        </span>
+        <input type="checkbox" className="size-4 accent-sky-500" checked={compartido} onChange={(e) => toggleCompartido(e.target.checked)} />
+      </label>
+
+      {compartido ? (
+        <div className="space-y-2.5 rounded-2xl border border-sky-500/30 bg-sky-500/[0.05] p-3">
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="Valor total" htmlFor="valor-total-gasto">
+              <MoneyInput id="valor-total-gasto" value={valorTotal} onChange={onChangeTotal} />
+            </Field>
+            <Field label="Tu parte" htmlFor="valor-gasto">
+              <MoneyInput id="valor-gasto" value={valor} onChange={setValor} />
+            </Field>
+          </div>
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <button
+              type="button"
+              onClick={() => setValor(Math.round(valorTotal / 2))}
+              disabled={valorTotal <= 0}
+              className={`chip min-h-7 py-0.5 text-xs ${valorTotal > 0 && valor === Math.round(valorTotal / 2) ? 'chip-on' : ''}`}
+            >
+              50% (÷2)
+            </button>
+            {valorTotal > valor && valor > 0 && (
+              <span className="num text-sky-600 dark:text-sky-400">
+                Otra parte: <b>{formatCOP(valorTotal - valor)}</b>
+              </span>
+            )}
+          </div>
+        </div>
+      ) : (
+        <Field label="Valor" htmlFor="valor-gasto">
+          <MoneyInput id="valor-gasto" value={valor} onChange={setValor} />
+        </Field>
+      )}
       <Field label="Medio de pago">
         <div className="grid grid-cols-2 gap-2">
           {MEDIOS.map((m) => (

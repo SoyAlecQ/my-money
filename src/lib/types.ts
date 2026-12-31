@@ -50,6 +50,7 @@ export interface Movimiento {
   concepto: string;
   categoria: Categoria;
   valor: number;
+  valor_total?: number | null;
   estado: Estado;
   recurrente: boolean;
   notas: string;
@@ -65,6 +66,7 @@ export interface GastoDiario {
   medio: Medio;
   tipo: TipoGasto;
   valor: number;
+  valor_total?: number | null;
   created_at?: string;
 }
 
