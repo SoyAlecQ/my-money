@@ -1,0 +1,20 @@
+# Dependencias y builds
+node_modules
+dist
+dev-dist
+*.tsbuildinfo
+
+# Variables de entorno (¡nunca subir credenciales!)
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Logs y sistema
+*.log
+npm-debug.log*
+.DS_Store
+.vercel
+.idea
+.vscode/*
+!.vscode/extensions.json
